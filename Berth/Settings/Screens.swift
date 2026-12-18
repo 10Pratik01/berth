@@ -182,6 +182,12 @@ struct DockSettings: View {
             NumberSlider("Spacing", $dock.spacing, 0...40, unit: " pt")
             TintSetting(value: $dock.tint)
         }
+        Section {
+            Toggle("Magnify icons under the pointer", isOn: $dock.magnify)
+            if dock.magnify { NumberSlider("Largest size", $dock.magnifyScale, 1.2...2.5, step: 0.1, unit: "×") }
+        } header: { Text("Magnification") } footer: {
+            if controller.fit[dock.id] != nil { Text("This dock has more items than fit on its screen, so its icons are shown smaller.") }
+        }
         Section("Background") {
             ChoicePicker("Style", $dock.background)
             if dock.background == .solid { ColorSetting("Color", $dock.color) } else { ChoicePicker("Blur", $dock.material) }

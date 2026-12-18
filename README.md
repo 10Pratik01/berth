@@ -19,6 +19,8 @@
 ## Features
 
 - **As many docks as you like.** Fix each one to an edge or float it anywhere. Horizontal or vertical, with its own size, spacing, colour, blur, border and opacity.
+- **Magnification.** Icons grow under the pointer like the macOS Dock, with an adjustable size.
+- **Always fits.** A dock with more items than fit on its screen shrinks its icons, and grows them back when there's room.
 - **Every screen.** Pick the display for each dock. Berth recognises your monitors when they are plugged back in, even two of the same model.
 - **Hiding.** Auto-hide at the screen edge, collapse, hide in full screen, or show a dock with a global keyboard shortcut.
 - **Live app info.** Running-app dots, notification badges and window previews with close, minimise and zoom buttons.
@@ -44,7 +46,7 @@ Right-click a dock to add one.
 | Apps in this Space | Only the apps with windows on the current desktop. |
 | Public IP, Stripe balance | Small text widgets that refresh on a timer. |
 | App group | Opens a set of apps with one click, and can hide everything else. Right-click to quit them all. |
-| Now playing | The song playing in Music or Spotify. Click to play or pause; right-click for next and previous. Optionally also shows every other app playing sound, such as your browser. |
+| Now playing | The song playing in Music, Spotify or YouTube Music in a browser. Click to play or pause; right-click for next and previous. Optionally also shows every other app playing sound, such as your browser. |
 | System stats | Processor, memory, battery, network speed or free disk space, updated only while on screen. |
 | Virtual pet | A cat that walks, naps and wants feeding. |
 | Spacer, divider | Group your items. |
@@ -77,7 +79,7 @@ All of them are optional. Berth asks for each one only when you turn on a featur
 | Screen Recording | Pictures in window previews. Nothing is saved or sent anywhere. |
 | Full Disk Access | Listing and counting what's in the Trash |
 | Automation (Finder) | Emptying the Trash |
-| Automation (Music, Spotify) | Play, pause and skip from the Now playing widget |
+| Automation (Music, Spotify, browsers) | Play, pause and skip from the Now playing widget, and reading YouTube Music tabs |
 
 Berth only goes online for the Public IP widget (api.ipify.org), the Stripe widget (api.stripe.com, with a restricted read-only key kept in your Keychain) and when you download a custom icon.
 
@@ -129,5 +131,5 @@ GitHub then lists **Berth.zip** under the release, along with the source code as
 ## Known limits
 
 - Badges appear only for apps that are in the macOS Dock.
-- Now playing shows song names for Music and Spotify only. Browsers and other apps appear as "playing sound" without a title (macOS 14.2 or later).
+- Now playing shows song names for Music, Spotify and YouTube Music only. Browsers and other apps appear as "playing sound" without a title (macOS 14.2 or later).
 - macOS doesn't say which Space a minimised window is in, so minimised apps appear in every Space.

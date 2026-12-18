@@ -9,6 +9,11 @@ final class DockController: NSObject, ObservableObject {
     @Published private(set) var hovered: Set<UUID> = []
     @Published private(set) var rejectedHotkeys: [String] = []
     @Published var draggedItem: UUID?
+    /// Icon-size factor for docks that would not fit on their screen otherwise.
+    @Published private(set) var fit: [UUID: Double] = [:]
+
+    /// Window space for magnified icons while the pointer is over a dock: `along` the dock and `across`, away from its edge.
+    struct Reserve: Equatable { var along = 0.0; var across = 0.0 }
 
     @MainActor private final class Window {
         let panel: DockPanel
@@ -17,6 +22,9 @@ final class DockController: NSObject, ObservableObject {
         var shown = false
         var dragging = false
         var leftAt: Date?
+        var reserve = Reserve()
+        /// The reserve included in the window's current frame.
+        var applied = Reserve()
         init(panel: DockPanel) { self.panel = panel }
     }
 
@@ -214,6 +222,62 @@ final class DockController: NSObject, ObservableObject {
         return (dock.edge.isVertical ? area.height : area.width) - dock.margin * 2
     }
 
+    func iconSize(_ dock: Dock) -> Double { dock.iconSize * (fit[dock.id] ?? 1) }
+
+    /// The side magnified icons grow away from.
+    func growEdge(_ dock: Dock) -> Edge { dock.placement == .fixed ? dock.edge : dock.isVertical ? .left : .bottom }
+
+    func reserve(_ dock: Dock) -> Reserve {
+        guard dock.magnify else { return Reserve() }
+        let size = iconSize(dock)
+        // Whole points, halved evenly, so the bar can't shift by a fraction of a pixel.
+        return Reserve(along: (Magnify.room(size: size, top: dock.magnifyScale) / 2).rounded(.up) * 2, across: ((dock.magnifyScale - 1) * size).rounded(.up))
+    }
+
+    /// Grows or shrinks the window at once, in the same moment the icons change, so nothing jumps.
+    /// Making room only while magnifying keeps the rest of the time click-through and costs nothing.
+    func setMagnifying(_ id: UUID, _ on: Bool) {
+        guard let dock = dock(id), let window = windows[id] else { return }
+        let reserve = on ? self.reserve(dock) : Reserve()
+        let along = reserve.along - window.reserve.along, across = reserve.across - window.reserve.across
+        window.size.width += dock.isVertical ? across : along
+        window.size.height += dock.isVertical ? along : across
+        window.reserve = reserve
+        layout(id)
+    }
+
+    /// The window's frame on screen while it is showing.
+    func windowFrame(_ id: UUID) -> CGRect? { frame(of: id) }
+
+    /// Where the bar itself is on screen, without the room kept for magnified icons.
+    func barFrame(_ id: UUID) -> CGRect? {
+        guard let dock = dock(id), let window = windows[id] else { return nil }
+        return Self.grow(window.panel.frame, by: window.applied, edge: growEdge(dock), vertical: dock.isVertical, sign: -1)
+    }
+
+    private static func grow(_ frame: CGRect, by reserve: Reserve, edge: Edge, vertical: Bool, sign: Double) -> CGRect {
+        var frame = frame
+        let along = reserve.along * sign, across = reserve.across * sign
+        if vertical { frame.origin.y -= along / 2; frame.size.height += along } else { frame.origin.x -= along / 2; frame.size.width += along }
+        switch edge {
+        case .bottom: frame.size.height += across
+        case .top: frame.origin.y -= across; frame.size.height += across
+        case .left: frame.size.width += across
+        case .right: frame.origin.x -= across; frame.size.width += across
+        }
+        return frame
+    }
+
+    private func updateFit(_ dock: Dock, length: Double, area: CGRect) {
+        let margin = dock.placement == .fixed ? dock.margin : 8
+        var room = (dock.isVertical ? area.height : area.width) - margin * 2
+        // A dock that fills its edge is always that long, so only real overflow counts for it.
+        if dock.magnify, !dock.fullWidth { room -= Magnify.room(size: iconSize(dock), top: dock.magnifyScale) }
+        let current = fit[dock.id] ?? 1
+        let next = Geometry.fit(current: current, length: length, room: room)
+        if next != current { fit[dock.id] = next == 1 ? nil : next }
+    }
+
     func isCollapsed(_ dock: Dock) -> Bool {
         dock.collapsible && dock.collapsed && !(dock.expandOnHover && hovered.contains(dock.id))
     }
@@ -242,7 +306,14 @@ final class DockController: NSObject, ObservableObject {
             screenConnected: screen != nil, fullscreen: screen?.identity.map { fullscreenScreens.contains($0.id) } ?? false,
             hideInFullscreen: dock.hideInFullscreen, autohide: dock.autohide, revealed: window.revealed,
             context: dock.allowed(desktop: Spaces.display(screen?.identity?.id, in: desktops)?.desktop, frontApp: frontApp)).isVisible
-        if let target = target(dock, size: window.size), window.panel.frame != target { window.panel.setFrame(target, display: true) }
+        let reserve = window.reserve
+        let base = CGSize(width: window.size.width - (dock.isVertical ? reserve.across : reserve.along),
+                          height: window.size.height - (dock.isVertical ? reserve.along : reserve.across))
+        if let area = screen?.visibleFrame { updateFit(dock, length: dock.isVertical ? base.height : base.width, area: area) }
+        if let target = target(dock, size: base).map({ Self.grow($0, by: reserve, edge: growEdge(dock), vertical: dock.isVertical, sign: 1) }), window.panel.frame != target {
+            window.panel.setFrame(target, display: true)
+        }
+        window.applied = reserve
         guard visible != window.shown else {
             // A dock that starts hidden is only on screen, fully transparent, until it has been measured.
             if !visible { window.panel.orderOut(nil) }
@@ -281,7 +352,7 @@ final class DockController: NSObject, ObservableObject {
     func endDrag(_ id: UUID) {
         guard let window = windows[id], window.dragging else { return }
         window.dragging = false
-        let frame = window.panel.frame
+        guard let frame = barFrame(id) else { return }
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
         update(id) { dock in
             dock.origin = frame.origin

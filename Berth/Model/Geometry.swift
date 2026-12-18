@@ -80,3 +80,49 @@ struct Visibility {
         return !autohide || revealed
     }
 }
+
+enum Magnify {
+    /// How far the growth reaches on each side of the pointer, in icon sizes.
+    static let reach = 3.0
+
+    static func scale(distance: Double, size: Double, top: Double) -> Double {
+        let range = size * reach
+        guard distance < range else { return 1 }
+        let falloff = cos(distance / range * .pi / 2)
+        return 1 + (top - 1) * falloff * falloff
+    }
+
+    /// Room to keep free beside the dock so it can widen without the window moving.
+    static func room(size: Double, top: Double) -> Double { (top - 1) * size * reach * 1.2 }
+
+    /// Scales for items whose unmagnified centres and lengths are given relative to the dock's centre.
+    /// `pointer` is measured in the magnified dock, which widens evenly about its centre, so it is first
+    /// mapped back to unmagnified positions; otherwise items under the pointer would drift as they grow.
+    static func scales(centers: [Double], lengths: [Double], pointer: Double, size: Double, top: Double) -> [Double] {
+        var base = pointer
+        var scales = centers.map { _ in 1.0 }
+        for _ in 0..<5 {
+            scales = centers.map { scale(distance: abs($0 - base), size: size, top: top) }
+            let growth = zip(scales, lengths).map { ($0 - 1) * $1 }
+            var before = 0.0
+            for (index, center) in centers.enumerated() where lengths[index] > 0 {
+                let start = center - lengths[index] / 2
+                before += growth[index] * min(max((base - start) / lengths[index], 0), 1)
+            }
+            let shown = base - growth.reduce(0, +) / 2 + before
+            base -= shown - pointer
+        }
+        return scales
+    }
+}
+
+extension Geometry {
+    /// The icon-size factor that keeps a dock of `length` points within `room`. It shrinks at once, and grows back
+    /// only when there is clearly space again, so it never flips between two sizes.
+    static func fit(current: Double, length: Double, room: Double) -> Double {
+        guard length > 0, room > 0 else { return current }
+        if length > room + 0.5 { return max(0.25, current * room / length * 0.99) }
+        if current < 1, length < room * 0.9 { return min(1, current * room * 0.97 / length) }
+        return current
+    }
+}

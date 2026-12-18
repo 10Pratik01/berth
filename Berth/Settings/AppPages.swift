@@ -338,7 +338,9 @@ struct WidgetSettings: View {
                 Toggle("Show every app playing sound", isOn: $config.allSources)
                 Text("Adds browsers, video and other apps while they play sound. Song names are shown for Music and Spotify only; click another app to bring it forward.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("Shows what Music or Spotify is playing. Click to play or pause; right-click for the next or previous track. macOS asks once for permission to control the player.")
+                Text("Shows what Music, Spotify or YouTube Music (in Chrome, Brave, Edge, Vivaldi or Safari) is playing. Click to play or pause; right-click for the next or previous track. macOS asks once for permission to control each app.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("For YouTube Music song names and buttons, allow JavaScript from Apple Events in your browser: in Chrome or Brave, View › Developer; in Safari, turn on the Develop menu in Settings › Advanced, then Develop. Without it Berth shows the tab’s title and uses the media keys, which need Accessibility.")
                     .font(.caption).foregroundStyle(.secondary)
             case .systemStats:
                 ChoicePicker("Show", $config.stat)

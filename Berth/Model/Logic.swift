@@ -136,3 +136,23 @@ enum Stats {
         bytesPerSecond < 1024 ? "0 KB/s" : ByteCountFormatter.string(fromByteCount: Int64(bytesPerSecond), countStyle: .memory) + "/s"
     }
 }
+
+extension Track {
+    /// What the browser script found in a YouTube Music tab: "js" plus state, title and artist when the
+    /// browser lets Berth run JavaScript, otherwise "title" plus the tab's title. `sound` says whether the browser is playing.
+    init?(browser: String, output: String, sound: Bool) {
+        let lines = output.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard lines.count >= 2 else { return nil }
+        let fallback = "YouTube Music"
+        if lines[0] == "js", lines.count >= 4 {
+            let state = lines[1]
+            let playing = state == "playing" || (state != "paused" && sound)
+            self.init(player: browser, title: lines[2].isEmpty ? fallback : lines[2], artist: lines[3], playing: playing)
+        } else if lines[0] == "title" {
+            var title = lines[1...].joined(separator: " ")
+            for suffix in [" - YouTube Music", " – YouTube Music", fallback] where title.hasSuffix(suffix) { title.removeLast(suffix.count) }
+            title = title.trimmingCharacters(in: .whitespaces)
+            self.init(player: browser, title: title.isEmpty ? fallback : title, artist: "", playing: sound)
+        } else { return nil }
+    }
+}

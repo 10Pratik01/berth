@@ -11,14 +11,30 @@ extension RGBA {
     }
 }
 
+private struct ItemFrames: PreferenceKey {
+    static let defaultValue: [UUID: CGRect] = [:]
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
 struct DockView: View {
     @EnvironmentObject var controller: DockController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let dockID: UUID
+    /// The pointer's distance from the bar's centre along the dock while it magnifies, nil otherwise.
+    @State private var pointer: Double?
+    /// 0...1, eased in and out so icons grow and settle smoothly.
+    @State private var strength = 0.0
+    /// Set while icons shrink back after the pointer left; cleared if it returns first.
+    @State private var leaving = false
+    /// Item frames and bar size measured at rest, in the bar's own coordinates.
+    @State private var frames: [UUID: CGRect] = [:]
+    @State private var barSize = CGSize.zero
 
     var body: some View {
-        if let dock = controller.dock(dockID) {
+        if var dock = controller.dock(dockID) {
+            let _ = dock.iconSize = controller.iconSize(dock)
             let vertical = dock.isVertical
+            let scales = magnification(dock)
             let collapsed = controller.isCollapsed(dock)
             let stack = vertical ? AnyLayout(VStackLayout(spacing: dock.spacing)) : AnyLayout(HStackLayout(spacing: dock.spacing))
             VStack(spacing: 4) {
@@ -27,7 +43,15 @@ struct DockView: View {
                     if dock.showHandle && !dock.locked { handle(vertical: vertical, size: dock.iconSize) }
                     if dock.collapsible { collapseButton(dock, vertical: vertical) }
                     if !collapsed {
-                        ForEach(dock.items) { ItemView(dock: dock, item: $0) }
+                        ForEach(dock.items) { item in
+                            let scale = scales[item.id] ?? 1
+                            let length = (vertical ? frames[item.id]?.height : frames[item.id]?.width) ?? 0
+                            ItemView(dock: dock, item: item)
+                                .background(GeometryReader { Color.clear.preference(key: ItemFrames.self, value: [item.id: $0.frame(in: .named("bar"))]) })
+                                .scaleEffect(scale, anchor: anchor(controller.growEdge(dock)))
+                                .padding(vertical ? .vertical : .horizontal, (scale - 1) * length / 2)
+                                .zIndex(scale)
+                        }
                         if dock.items.isEmpty {
                             Button { controller.chooseItems(for: dockID) } label: {
                                 Image(systemName: "plus").font(.title2).frame(width: dock.iconSize, height: dock.iconSize).contentShape(Rectangle())
@@ -53,8 +77,90 @@ struct DockView: View {
                 if controller.draggedItem != nil { controller.draggedItem = nil; return true }
                 return Drop.load(providers) { urls in controller.update(dockID) { dock in urls.forEach { dock.add($0) } } }
             }
+            .coordinateSpace(name: "bar")
+            .onPreferenceChange(ItemFrames.self) { measured in MainActor.assumeIsolated { if pointer == nil { frames = measured } } }
+            .background(GeometryReader { geometry in
+                Color.clear.onChange(of: geometry.size, initial: true) { _, size in if pointer == nil { barSize = size } }
+            })
+            .frame(width: magnifiedSize(dock).width, height: magnifiedSize(dock).height, alignment: magnifiedSize(dock).alignment)
+            .onContinuousHover { phase in hover(phase, dock) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(dock.name)
+        }
+    }
+
+    // MARK: Magnification
+
+    private func anchor(_ edge: Edge) -> UnitPoint {
+        switch edge { case .bottom: .bottom; case .top: .top; case .left: .leading; case .right: .trailing }
+    }
+
+    private func magnification(_ dock: Dock) -> [UUID: Double] {
+        guard dock.magnify, let pointer else { return [:] }
+        let ids = dock.items.map(\.id).filter { frames[$0] != nil }
+        let half = (dock.isVertical ? barSize.height : barSize.width) / 2
+        let centers = ids.map { id in (dock.isVertical ? frames[id]!.midY : frames[id]!.midX) - half }
+        let lengths = ids.map { id in dock.isVertical ? frames[id]!.height : frames[id]!.width }
+        let scales = Magnify.scales(centers: centers.map(Double.init), lengths: lengths.map(Double.init), pointer: pointer, size: dock.iconSize, top: dock.magnifyScale)
+            .map { 1 + ($0 - 1) * strength }
+        return Dictionary(uniqueKeysWithValues: zip(ids, scales))
+    }
+
+    /// While magnifying, the dock takes an exact size: the bar at rest plus room for the grown icons, with the bar
+    /// pinned to its edge. A fixed size can't wobble by fractions of a pixel as icons grow, so the window never moves.
+    private func magnifiedSize(_ dock: Dock) -> (width: CGFloat?, height: CGFloat?, alignment: Alignment) {
+        guard dock.magnify, pointer != nil else { return (nil, nil, .center) }
+        let reserve = controller.reserve(controller.dock(dockID) ?? dock)
+        let width = barSize.width + (dock.isVertical ? reserve.across : reserve.along)
+        let height = barSize.height + (dock.isVertical ? reserve.along : reserve.across)
+        let alignment: Alignment = switch controller.growEdge(dock) { case .bottom: .bottom; case .top: .top; case .left: .leading; case .right: .trailing }
+        return (width, height, alignment)
+    }
+
+    /// Positions come from the screen, not the view, because the view's own coordinates shift as room is added.
+    private func hover(_ phase: HoverPhase, _ dock: Dock) {
+        let mouse = NSEvent.mouseLocation
+        // A window that resizes under the pointer is told the pointer left; it hasn't.
+        if case .ended = phase, pointer != nil, controller.windowFrame(dockID)?.contains(mouse) == true { return }
+        guard dock.magnify, case .active = phase, controller.draggedItem == nil, let bar = controller.barFrame(dockID) else { return stop() }
+        let edge = controller.growEdge(dock)
+        // Bar coordinates run downward on screen for vertical docks.
+        let along = dock.isVertical ? bar.midY - mouse.y : mouse.x - bar.midX
+        let across: Double = switch edge {
+        case .bottom: mouse.y - bar.minY
+        case .top: bar.maxY - mouse.y
+        case .left: mouse.x - bar.minX
+        case .right: bar.maxX - mouse.x
+        }
+        let thickness = dock.isVertical ? bar.width : bar.height
+        let length = dock.isVertical ? bar.height : bar.width
+        // Starting needs the pointer on the bar; staying allows the grown icons, so the edge can't flicker.
+        let started = pointer != nil && !leaving
+        let reach = started ? thickness + (dock.magnifyScale - 1) * dock.iconSize : thickness
+        let extent = started ? (length + Magnify.room(size: dock.iconSize, top: dock.magnifyScale)) / 2 : length / 2
+        guard across >= -2, across <= reach, abs(along) <= extent else { return stop() }
+        if started {
+            // Each pointer reading blends into the next instead of jumping.
+            withAnimation(reduceMotion ? nil : .interactiveSpring(response: 0.14, dampingFraction: 0.9)) { pointer = along }
+            return
+        }
+        if pointer == nil {
+            pointer = along
+            controller.setMagnifying(dockID, true)
+        } else { pointer = along }
+        leaving = false
+        withAnimation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.85)) { strength = 1 }
+    }
+
+    /// Icons shrink back first; the window returns to its normal size once they have.
+    private func stop() {
+        guard pointer != nil, !leaving else { return }
+        leaving = true
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { strength = 0 } completion: {
+            guard leaving else { return }
+            leaving = false
+            pointer = nil
+            controller.setMagnifying(dockID, false)
         }
     }
 

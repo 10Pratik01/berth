@@ -173,6 +173,9 @@ struct Dock: Codable, Identifiable, Equatable {
     var showName = false
     var showHandle = true
     var effect = Effect.none
+    var magnify = false
+    /// How big the icon under the pointer grows, as a multiple of its size.
+    var magnifyScale = 1.6
 
     var placement = Placement.floating
     var edge = Edge.bottom

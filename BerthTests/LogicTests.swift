@@ -142,4 +142,39 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(Stats.speed(100), "0 KB/s")
         XCTAssertTrue(Stats.speed(2 * 1024 * 1024).hasPrefix("2"))
     }
+
+    func testYouTubeMusicTab() {
+        let b = "com.brave.Browser"
+        XCTAssertEqual(Track(browser: b, output: "js\nplaying\nSong\nBand", sound: false), Track(player: b, title: "Song", artist: "Band", playing: true))
+        XCTAssertEqual(Track(browser: b, output: "js\npaused\nSong\nBand", sound: true)?.playing, false)
+        XCTAssertEqual(Track(browser: b, output: "js\nnone\n\n", sound: true), Track(player: b, title: "YouTube Music", artist: "", playing: true), "no media session yet")
+        XCTAssertEqual(Track(browser: b, output: "title\nSong - YouTube Music", sound: true), Track(player: b, title: "Song", artist: "", playing: true))
+        XCTAssertEqual(Track(browser: b, output: "title\nYouTube Music", sound: false)?.title, "YouTube Music")
+        XCTAssertNil(Track(browser: b, output: "", sound: true), "no YouTube Music tab")
+    }
+
+    func testMagnificationPeaksUnderThePointerAndStaysPut() {
+        let centers = [-112.0, -56, 0, 56, 112], lengths = Array(repeating: 48.0, count: 5)
+        let middle = Magnify.scales(centers: centers, lengths: lengths, pointer: 0, size: 48, top: 2)
+        XCTAssertEqual(middle[2], 2, accuracy: 0.001)
+        XCTAssertEqual(middle[1], middle[3], accuracy: 0.001, "symmetric")
+        XCTAssertLessThan(middle[1], middle[2])
+        XCTAssertEqual(Magnify.scale(distance: 500, size: 48, top: 2), 1)
+        // Pointing at the second item of the magnified dock still magnifies that item most.
+        let grown = Magnify.scales(centers: centers, lengths: lengths, pointer: -56, size: 48, top: 2)
+        let growth = zip(grown, lengths).map { ($0 - 1) * $1 }
+        let shownCenter = -56 - growth.reduce(0, +) / 2 + growth[0] + growth[1] / 2
+        XCTAssertEqual(shownCenter, -56, accuracy: 6)
+        XCTAssertEqual(grown.firstIndex(of: grown.max()!), 1)
+        XCTAssertLessThanOrEqual(growth.reduce(0, +), Magnify.room(size: 48, top: 2))
+    }
+
+    func testFitShrinksAtOnceAndGrowsBackOnlyWithRoom() {
+        let shrunk = Geometry.fit(current: 1, length: 2000, room: 1000)
+        XCTAssertLessThan(2000 * shrunk, 1000)
+        XCTAssertEqual(Geometry.fit(current: shrunk, length: 990, room: 1000), shrunk, "close to the edge: leave it")
+        XCTAssertEqual(Geometry.fit(current: 0.5, length: 300, room: 1000), 1, "items removed: back to full size")
+        XCTAssertEqual(Geometry.fit(current: 1, length: 500, room: 1000), 1)
+        XCTAssertEqual(Geometry.fit(current: 1, length: 100_000, room: 1000), 0.25, "never smaller than a quarter")
+    }
 }
