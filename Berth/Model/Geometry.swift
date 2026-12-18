@@ -71,9 +71,11 @@ struct Visibility {
     var hideInFullscreen = true
     var autohide = false
     var revealed = false
+    /// False when the dock is limited to other desktops or other apps.
+    var context = true
 
     var isVisible: Bool {
-        guard screenConnected, !focusHides, wanted || focusShows else { return false }
+        guard screenConnected, context, !focusHides, wanted || focusShows else { return false }
         if fullscreen && hideInFullscreen { return false }
         return !autohide || revealed
     }

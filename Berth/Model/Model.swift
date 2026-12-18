@@ -180,6 +180,10 @@ struct Dock: Codable, Identifiable, Equatable {
     var hideInFullscreen = true
     var hotkey: Hotkey?
     var hideAfterHotkey = false
+    /// Desktop numbers on the dock's screen, counted from 1. Empty means every desktop.
+    var desktops: [Int] = []
+    /// Bundle identifiers. When not empty, the dock shows only while one of these apps is in front.
+    var frontApps: [String] = []
 
     var isVertical: Bool { placement == .fixed ? edge.isVertical : vertical }
 
@@ -195,6 +199,13 @@ struct Dock: Codable, Identifiable, Equatable {
         }
         guard !items.contains(where: { $0.url?.standardizedFileURL == url.standardizedFileURL }) else { return false }
         items.append(DockItem(url: url))
+        return true
+    }
+
+    /// `desktop` is 0 for a full-screen app's Space and nil when unknown; unknown never hides a dock.
+    func allowed(desktop: Int?, frontApp: String?) -> Bool {
+        if !desktops.isEmpty, let desktop, !desktops.contains(desktop) { return false }
+        if !frontApps.isEmpty, let frontApp, !frontApps.contains(frontApp) { return false }
         return true
     }
 
@@ -245,6 +256,14 @@ struct AppSettings: Codable, Equatable {
     var previewExcluded: [String] = []
 }
 
+/// A named set of docks to show; every other dock is hidden when it is applied.
+struct Profile: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var shown: [UUID] = []
+    var hotkey: Hotkey?
+}
+
 struct SavedState: Codable, Equatable {
     static let currentVersion = 1
     var version = currentVersion
@@ -253,4 +272,20 @@ struct SavedState: Codable, Equatable {
     var knownScreens: [ScreenID] = []
     /// Trash path -> original path, for files Berth put in the Trash.
     var trashOrigins: [String: String] = [:]
+    var profiles: [Profile] = []
+
+    @discardableResult
+    mutating func saveProfile(named name: String) -> UUID {
+        let profile = Profile(name: name, shown: docks.filter(\.visible).map(\.id))
+        profiles.append(profile)
+        return profile.id
+    }
+
+    mutating func apply(_ profile: Profile) {
+        for index in docks.indices { docks[index].visible = profile.shown.contains(docks[index].id) }
+    }
+
+    func isActive(_ profile: Profile) -> Bool {
+        Set(docks.filter(\.visible).map(\.id)) == Set(profile.shown.filter { id in docks.contains { $0.id == id } })
+    }
 }

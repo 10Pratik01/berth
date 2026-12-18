@@ -34,7 +34,7 @@ enum Screens {
     }
 }
 
-enum Page: Hashable { case dock(UUID), general, previews, badges, icons, screens, permissions }
+enum Page: Hashable { case dock(UUID), profiles, general, previews, badges, icons, screens, permissions }
 @MainActor final class ManagerSelection: ObservableObject { @Published var page: Page? }
 
 struct ChoicePicker<Value: Choice>: View where Value.AllCases: RandomAccessCollection {
@@ -96,6 +96,7 @@ struct ManagerView: View {
                     .onMove { controller.state.docks.move(fromOffsets: $0, toOffset: $1) }
                 }
                 Section("Berth") {
+                    Label("Profiles", systemImage: "rectangle.stack").tag(Page.profiles)
                     Label("General", systemImage: "gearshape").tag(Page.general)
                     Label("Window previews", systemImage: "macwindow.on.rectangle").tag(Page.previews)
                     Label("Badges", systemImage: "app.badge").tag(Page.badges)
@@ -114,6 +115,7 @@ struct ManagerView: View {
                 if let dock = controller.dock(id) {
                     DockSettings(dock: Binding(get: { controller.dock(id) ?? dock }, set: { new in controller.update(id) { $0 = new } })).id(id)
                 } else { ContentUnavailableView("No Dock Selected", systemImage: "dock.rectangle", description: Text("Pick a dock, or make a new one.")) }
+            case .profiles: ProfileSettings()
             case .general, nil: GeneralSettings(settings: $controller.state.settings)
             case .previews: PreviewSettings(settings: $controller.state.settings)
             case .badges: BadgeSettings(settings: $controller.state.settings)
@@ -234,6 +236,37 @@ struct DockSettings: View {
             if dock.collapsible { Toggle("Collapsed", isOn: $dock.collapsed); Toggle("Expand on hover", isOn: $dock.expandOnHover) }
         }
         Section {
+            let display = Spaces.current().flatMap { Spaces.display(controller.screen(for: dock)?.identity?.id, in: $0) }
+            if let display {
+                LabeledContent("Desktops") {
+                    HStack {
+                        ForEach(1...max(display.count, dock.desktops.max() ?? 1), id: \.self) { number in
+                            Toggle("\(number)", isOn: Binding(get: { dock.desktops.contains(number) }, set: { on in
+                                if on { dock.desktops.append(number) } else { dock.desktops.removeAll { $0 == number } }
+                            }))
+                            .toggleStyle(.button).accessibilityLabel("Desktop \(number)")
+                        }
+                    }
+                }
+            } else {
+                Text("This version of macOS doesn’t tell Berth which desktop is showing.").foregroundStyle(.secondary)
+            }
+            LabeledContent("While these apps are in front") {
+                VStack(alignment: .trailing) {
+                    ForEach(dock.frontApps, id: \.self) { id in
+                        HStack {
+                            Text(AppName.of(id))
+                            Button { dock.frontApps.removeAll { $0 == id } } label: { Image(systemName: "minus.circle") }
+                                .buttonStyle(.borderless).accessibilityLabel("Remove \(AppName.of(id))")
+                        }
+                    }
+                    Button("Add App…") { dock.frontApps += AppName.choose().filter { !dock.frontApps.contains($0) } }
+                }
+            }
+        } header: { Text("Show only on") } footer: {
+            Text("With no desktop selected the dock shows on every desktop. With no app added it shows whatever app is in front. Desktops are counted on the dock’s screen, in Mission Control order.")
+        }
+        Section {
             LabeledContent("Show or hide") { HotkeyField(hotkey: $dock.hotkey) }
             if let hotkey = dock.hotkey, controller.rejectedHotkeys.contains(hotkey.label) {
                 Label("Another app or dock already uses this shortcut.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
@@ -283,4 +316,57 @@ struct HotkeyField: NSViewRepresentable {
         return field
     }
     func updateNSView(_ field: Field, context: Context) { field.changed = { hotkey = $0 }; field.current = hotkey }
+}
+
+enum AppName {
+    static func of(_ bundleID: String) -> String {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?.deletingPathExtension().lastPathComponent ?? bundleID
+    }
+    /// Bundle identifiers of the apps the person picks.
+    @MainActor static func choose() -> [String] {
+        let open = NSOpenPanel()
+        open.directoryURL = URL(filePath: "/Applications")
+        open.allowedContentTypes = [.application]
+        open.allowsMultipleSelection = true
+        NSApp.activate()
+        guard open.runModal() == .OK else { return [] }
+        return open.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
+    }
+}
+
+struct ProfileSettings: View {
+    @EnvironmentObject var controller: DockController
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach($controller.state.profiles) { $profile in
+                    HStack {
+                        TextField("Name", text: $profile.name).labelsHidden()
+                        HotkeyField(hotkey: $profile.hotkey).frame(width: 150)
+                        Image(systemName: "checkmark").foregroundStyle(.green).frame(width: 16)
+                            .opacity(controller.state.isActive(profile) ? 1 : 0)
+                            .accessibilityHidden(!controller.state.isActive(profile)).accessibilityLabel("Active")
+                        Button("Apply") { controller.applyProfile(profile.id) }
+                        Button("Update") { profile.shown = controller.state.docks.filter(\.visible).map(\.id) }
+                            .help("Use the docks showing now")
+                        Button { controller.state.profiles.removeAll { $0.id == profile.id } } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless).accessibilityLabel("Delete \(profile.name)")
+                    }
+                    if let hotkey = profile.hotkey, controller.rejectedHotkeys.contains(hotkey.label) {
+                        Label("Another app or dock already uses this shortcut.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    }
+                }
+                if controller.state.profiles.isEmpty {
+                    Text("No profiles yet.").foregroundStyle(.secondary)
+                }
+                Button("Save Docks Showing Now as Profile") {
+                    controller.state.saveProfile(named: "Profile \(controller.state.profiles.count + 1)")
+                }
+            } header: { Text("Profiles") } footer: {
+                Text("A profile remembers which docks are showing. Applying it shows those docks and hides the rest. Switch from the menu bar or with a shortcut.")
+            }
+        }
+        .formStyle(.grouped)
+    }
 }

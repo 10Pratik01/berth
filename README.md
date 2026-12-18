@@ -23,6 +23,9 @@
 - **Hiding.** Auto-hide at the screen edge, collapse, hide in full screen, or show a dock with a global keyboard shortcut.
 - **Live app info.** Running-app dots, notification badges and window previews with close, minimise and zoom buttons.
 - **Focus filters.** Show or hide docks when a Focus mode turns on.
+- **Profiles.** Save which docks are showing as "Work", "Home" or "Presenting", and switch from the menu bar or with a shortcut.
+- **Docks for each desktop.** Limit a dock to chosen desktops (Spaces), such as a coding dock on desktop 2 only.
+- **Per-app docks.** A dock can appear only while chosen apps are in front, like a design dock for Figma.
 - **Keep windows clear.** Optionally nudge large windows so they don't sit under a fixed dock, and hide the macOS Dock (your own Dock settings come back when you turn it off or quit).
 - **Light on your Mac.** Berth waits for macOS to report changes instead of checking constantly. It uses close to 0% CPU when you're not interacting with it.
 

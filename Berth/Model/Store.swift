@@ -45,6 +45,7 @@ struct StateFile {
             }
             return dock
         }
+        if let profiles = root["profiles"] as? [Any] { root["profiles"] = try profiles.map { try fill($0, from: Profile(name: "")) } }
         return try JSONDecoder().decode(SavedState.self, from: JSONSerialization.data(withJSONObject: root))
     }
 

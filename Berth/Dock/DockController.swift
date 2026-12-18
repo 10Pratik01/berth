@@ -25,6 +25,8 @@ final class DockController: NSObject, ObservableObject {
     private var focusShow: Set<UUID> = []
     private var focusHide: Set<UUID> = []
     private var fullscreenScreens: Set<String> = []
+    private var desktops: [String: Spaces.Display] = [:]
+    private var frontApp: String?
     private var monitors: [Any] = []
     private var pointerCheckPending = false
     private var leaveTimer: Timer?
@@ -161,9 +163,9 @@ final class DockController: NSObject, ObservableObject {
     private func stateChanged(from old: SavedState) {
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(save), object: nil)
         perform(#selector(save), with: nil, afterDelay: 0.3)
-        if old.docks != state.docks { syncWindows(); watchPointer(); LiveState.shared.refresh() }
+        if old.docks != state.docks { _ = readContext(); syncWindows(); watchPointer(); LiveState.shared.refresh() }
         if old.settings != state.settings { LiveState.shared.refresh(); frontChanged() }
-        if old.docks.map(\.hotkey) != state.docks.map(\.hotkey) { registerHotkeys() }
+        if old.docks.map(\.hotkey) != state.docks.map(\.hotkey) || old.profiles.map(\.hotkey) != state.profiles.map(\.hotkey) { registerHotkeys() }
         if old.settings.hideNativeDock != state.settings.hideNativeDock { NativeDock.apply(hidden: state.settings.hideNativeDock) }
     }
 
@@ -238,7 +240,8 @@ final class DockController: NSObject, ObservableObject {
         let visible = Visibility(
             wanted: dock.visible, focusShows: focusShow.contains(id), focusHides: focusHide.contains(id),
             screenConnected: screen != nil, fullscreen: screen?.identity.map { fullscreenScreens.contains($0.id) } ?? false,
-            hideInFullscreen: dock.hideInFullscreen, autohide: dock.autohide, revealed: window.revealed).isVisible
+            hideInFullscreen: dock.hideInFullscreen, autohide: dock.autohide, revealed: window.revealed,
+            context: dock.allowed(desktop: Spaces.display(screen?.identity?.id, in: desktops)?.desktop, frontApp: frontApp)).isVisible
         if let target = target(dock, size: window.size), window.panel.frame != target { window.panel.setFrame(target, display: true) }
         guard visible != window.shown else {
             // A dock that starts hidden is only on screen, fully transparent, until it has been measured.
@@ -345,12 +348,28 @@ final class DockController: NSObject, ObservableObject {
     }
 
     @objc private func frontChanged() {
+        if readContext() { state.docks.forEach { layout($0.id) } }
         checkFullscreen()
         // The window is still animating when the event arrives, so look again once it has settled.
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(checkFullscreen), object: nil)
         perform(#selector(checkFullscreen), with: nil, afterDelay: 1)
         frontWindow.follow(state.settings.reserveSpace ? NSWorkspace.shared.frontmostApplication : nil)
         if state.settings.reserveSpace { scheduleKeepClear() }
+    }
+
+    /// Reads the current desktops and front app for docks limited to them. Returns true when either changed.
+    private func readContext() -> Bool {
+        let spaces = state.docks.contains { !$0.desktops.isEmpty } ? Spaces.current() ?? [:] : [:]
+        // Using Berth's own windows must not hide a dock that is limited to another app.
+        let front = NSWorkspace.shared.frontmostApplication.map { $0.processIdentifier == getpid() ? frontApp : $0.bundleIdentifier } ?? frontApp
+        guard spaces != desktops || front != frontApp else { return false }
+        desktops = spaces
+        frontApp = front
+        return true
+    }
+
+    func applyProfile(_ id: UUID) {
+        if let profile = state.profiles.first(where: { $0.id == id }) { state.apply(profile) }
     }
 
     @objc private func checkFullscreen() {
@@ -391,15 +410,16 @@ final class DockController: NSObject, ObservableObject {
     }
 
     private func registerHotkeys() {
-        rejectedHotkeys = Hotkeys.shared.register(state.docks.compactMap { dock in
-            dock.hotkey.map { ($0, { [weak self] in self?.toggle(dock.id) }) }
-        })
+        let docks: [(Hotkey, () -> Void)] = state.docks.compactMap { dock in dock.hotkey.map { ($0, { [weak self] in self?.toggle(dock.id) }) } }
+        let profiles: [(Hotkey, () -> Void)] = state.profiles.compactMap { profile in profile.hotkey.map { ($0, { [weak self] in self?.applyProfile(profile.id) }) } }
+        rejectedHotkeys = Hotkeys.shared.register(docks + profiles)
     }
 
     // MARK: Screens
 
     @objc private func screensChanged() {
         rememberScreens()
+        _ = readContext()
         objectWillChange.send()
         state.docks.forEach { layout($0.id) }
     }

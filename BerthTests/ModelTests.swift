@@ -68,4 +68,53 @@ final class ModelTests: XCTestCase {
         XCTAssertNil(Link.url("file:///etc/passwd"))
         XCTAssertNil(Link.url(""))
     }
+
+    func testProfilesShowOnlyTheirDocksAndSurviveAReload() throws {
+        var state = SavedState(docks: [Dock(name: "A"), Dock(name: "B", visible: false), Dock(name: "C")])
+        let work = state.saveProfile(named: "Work")
+        XCTAssertEqual(state.profiles[0].shown, [state.docks[0].id, state.docks[2].id])
+        state.docks[1].visible = true
+        XCTAssertFalse(state.isActive(state.profiles[0]))
+        state.apply(state.profiles[0])
+        XCTAssertEqual(state.docks.map(\.visible), [true, false, true])
+        XCTAssertTrue(state.isActive(state.profiles[0]))
+        // A deleted dock left in a profile does not make it look inactive.
+        state.docks.remove(at: 2)
+        state.profiles[0].shown = state.profiles[0].shown
+        XCTAssertTrue(state.isActive(state.profiles[0]))
+        try file.save(state)
+        XCTAssertEqual(try file.load().profiles.first?.id, work)
+
+        // A profile saved without a field that a later version added still loads.
+        let json = "{\"version\":1,\"docks\":[],\"profiles\":[{\"id\":\"\(work.uuidString)\",\"name\":\"Old\"}]}"
+        try Data(json.utf8).write(to: file.url)
+        XCTAssertEqual(try file.load().profiles.map(\.name), ["Old"])
+    }
+
+    func testDesktopAndAppRules() {
+        var dock = Dock(name: "A")
+        XCTAssertTrue(dock.allowed(desktop: 2, frontApp: "x"))
+        dock.desktops = [1, 3]
+        XCTAssertTrue(dock.allowed(desktop: 3, frontApp: nil))
+        XCTAssertFalse(dock.allowed(desktop: 2, frontApp: nil))
+        XCTAssertFalse(dock.allowed(desktop: 0, frontApp: nil), "a full-screen app's Space is not one of the chosen desktops")
+        XCTAssertTrue(dock.allowed(desktop: nil, frontApp: nil), "unknown never hides")
+        dock.frontApps = ["com.figma.Desktop"]
+        XCTAssertTrue(dock.allowed(desktop: 1, frontApp: "com.figma.Desktop"))
+        XCTAssertFalse(dock.allowed(desktop: 1, frontApp: "com.apple.Safari"))
+        XCTAssertFalse(Visibility(context: false).isVisible)
+    }
+
+    func testSpacesNumbersDesktopsAndSkipsFullScreenApps() {
+        let list: [[String: Any]] = [
+            ["Display Identifier": "A", "Current Space": ["ManagedSpaceID": 9], "Spaces": [["ManagedSpaceID": 3, "type": 0], ["ManagedSpaceID": 7, "type": 4], ["ManagedSpaceID": 9, "type": 0]]],
+            ["Display Identifier": "B", "Current Space": ["ManagedSpaceID": 7], "Spaces": [["ManagedSpaceID": 1, "type": 0], ["ManagedSpaceID": 7, "type": 4]]],
+        ]
+        let all = Spaces.parse(list)
+        XCTAssertEqual(all["A"], Spaces.Display(desktop: 2, count: 2))
+        XCTAssertEqual(all["B"], Spaces.Display(desktop: 0, count: 1))
+        XCTAssertEqual(Spaces.display("B", in: all)?.desktop, 0)
+        XCTAssertNil(Spaces.display("Z", in: all), "an unknown screen with several displays matches nothing")
+        XCTAssertEqual(Spaces.display("Z", in: ["Main": Spaces.Display(desktop: 1, count: 3)])?.count, 3)
+    }
 }

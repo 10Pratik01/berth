@@ -76,6 +76,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.state = dock.visible ? .on : .off
             item.toolTip = dock.hotkey?.label
         }
+        if let state = controller?.state, !state.profiles.isEmpty {
+            menu.addItem(.separator())
+            for profile in state.profiles {
+                let item = menu.addItem(withTitle: profile.name, action: #selector(applyProfile), keyEquivalent: "")
+                item.target = self
+                item.representedObject = profile.id
+                item.state = state.isActive(profile) ? .on : .off
+                item.toolTip = profile.hotkey?.label
+            }
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle: "New Dock", action: #selector(newDock), keyEquivalent: "n").target = self
         menu.addItem(withTitle: "Manage Docks…", action: #selector(manage), keyEquivalent: ",").target = self
@@ -85,6 +95,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleDock(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? UUID { controller?.update(id) { $0.visible.toggle() } }
+    }
+    @objc private func applyProfile(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? UUID { controller?.applyProfile(id) }
     }
     @objc private func newDock() { if let id = controller?.addDock() { Screens.manager(select: id) } }
     @objc private func manage() { Screens.manager() }
