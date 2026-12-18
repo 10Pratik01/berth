@@ -1,0 +1,31 @@
+// !$*UTF8*$!
+{archiveVersion = 1; classes = {}; objectVersion = 77; objects = {
+00000000000000000000000E = {isa = PBXFileSystemSynchronizedRootGroup; path = Placement; sourceTree = "<group>";};
+00000000000000000000000F = {isa = PBXFileSystemSynchronizedRootGroup; path = Live; sourceTree = "<group>";};
+000000000000000000000010 = {isa = PBXFileSystemSynchronizedRootGroup; path = Widgets; sourceTree = "<group>";};
+000000000000000000000011 = {isa = PBXFileSystemSynchronizedRootGroup; path = Settings; sourceTree = "<group>";};
+000000000000000000000023 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+00000000000000000000000A = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>";};
+00000000000000000000000B = {isa = PBXFileSystemSynchronizedRootGroup; path = Model; sourceTree = "<group>";};
+00000000000000000000000C = {isa = PBXFileSystemSynchronizedRootGroup; path = Dock; sourceTree = "<group>";};
+00000000000000000000000D = {isa = PBXFileSystemSynchronizedRootGroup; path = BerthTests; sourceTree = "<group>";};
+000000000000000000000001 = {isa = PBXGroup; children = (000000000000000000000002,00000000000000000000000D,000000000000000000000003); sourceTree = "<group>";};
+000000000000000000000002 = {isa = PBXGroup; path = Berth; children = (00000000000000000000000A,00000000000000000000000B,00000000000000000000000C,00000000000000000000000E,00000000000000000000000F,000000000000000000000010,000000000000000000000011); sourceTree = "<group>";};
+000000000000000000000003 = {isa = PBXGroup; name = Products; children = (000000000000000000000004,000000000000000000000005); sourceTree = "<group>";};
+000000000000000000000004 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Berth.app; sourceTree = BUILT_PRODUCTS_DIR;};
+000000000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = BerthTests.xctest; sourceTree = BUILT_PRODUCTS_DIR;};
+00000000000000000000001E = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+000000000000000000000014 = {isa = PBXNativeTarget; name = Berth; productName = Berth; productType = "com.apple.product-type.application"; productReference = 000000000000000000000004; buildPhases = (00000000000000000000001E,000000000000000000000023); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (00000000000000000000000A,00000000000000000000000B,00000000000000000000000C,00000000000000000000000E,00000000000000000000000F,000000000000000000000010,000000000000000000000011); buildConfigurationList = 00000000000000000000001F;};
+000000000000000000000028 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+000000000000000000000015 = {isa = PBXNativeTarget; name = BerthTests; productName = BerthTests; productType = "com.apple.product-type.bundle.unit-test"; productReference = 000000000000000000000005; buildPhases = (000000000000000000000028); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (00000000000000000000000B,00000000000000000000000D); buildConfigurationList = 000000000000000000000029;};
+00000000000000000000001F = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000020,000000000000000000000021); defaultConfigurationName = Release;};
+000000000000000000000020 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = Berth; PRODUCT_BUNDLE_IDENTIFIER = local.berth.app; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_LSUIElement = YES; INFOPLIST_FILE = Info.plist; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; INFOPLIST_KEY_NSAppleEventsUsageDescription = "Berth asks Finder to empty the Trash when you choose to."; MARKETING_VERSION = 0.1; CURRENT_PROJECT_VERSION = 1; };};
+000000000000000000000021 = {isa = XCBuildConfiguration; name = Release; buildSettings = {PRODUCT_NAME = Berth; PRODUCT_BUNDLE_IDENTIFIER = local.berth.app; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_LSUIElement = YES; INFOPLIST_FILE = Info.plist; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; INFOPLIST_KEY_NSAppleEventsUsageDescription = "Berth asks Finder to empty the Trash when you choose to."; MARKETING_VERSION = 0.1; CURRENT_PROJECT_VERSION = 1; };};
+000000000000000000000029 = {isa = XCConfigurationList; buildConfigurations = (00000000000000000000002A,00000000000000000000002B); defaultConfigurationName = Release;};
+00000000000000000000002A = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = BerthTests; PRODUCT_BUNDLE_IDENTIFIER = local.berth.tests; GENERATE_INFOPLIST_FILE = YES; };};
+00000000000000000000002B = {isa = XCBuildConfiguration; name = Release; buildSettings = {PRODUCT_NAME = BerthTests; PRODUCT_BUNDLE_IDENTIFIER = local.berth.tests; GENERATE_INFOPLIST_FILE = YES; };};
+000000000000000000000033 = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000034,000000000000000000000035); defaultConfigurationName = Release;};
+000000000000000000000034 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx; SWIFT_VERSION = 5.0; CODE_SIGN_STYLE = Manual; CODE_SIGN_IDENTITY = "-"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; ONLY_ACTIVE_ARCH = YES; };};
+000000000000000000000035 = {isa = XCBuildConfiguration; name = Release; buildSettings = {MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx; SWIFT_VERSION = 5.0; CODE_SIGN_STYLE = Manual; CODE_SIGN_IDENTITY = "-"; };};
+000000000000000000000063 = {isa = PBXProject; buildConfigurationList = 000000000000000000000033; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; knownRegions = (en,Base); mainGroup = 000000000000000000000001; productRefGroup = 000000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000014,000000000000000000000015);};
+}; rootObject = 000000000000000000000063;}

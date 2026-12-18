@@ -1,0 +1,489 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class DockController: NSObject, ObservableObject {
+    static var shared: DockController!
+
+    @Published var state: SavedState { didSet { if state != oldValue { stateChanged(from: oldValue) } } }
+    @Published private(set) var hovered: Set<UUID> = []
+    @Published private(set) var rejectedHotkeys: [String] = []
+    @Published var draggedItem: UUID?
+
+    @MainActor private final class Window {
+        let panel: DockPanel
+        var size = CGSize.zero
+        var revealed = false
+        var shown = false
+        var dragging = false
+        var leftAt: Date?
+        init(panel: DockPanel) { self.panel = panel }
+    }
+
+    private let file: StateFile
+    private var windows: [UUID: Window] = [:]
+    private var focusShow: Set<UUID> = []
+    private var focusHide: Set<UUID> = []
+    private var fullscreenScreens: Set<String> = []
+    private var monitors: [Any] = []
+    private var pointerCheckPending = false
+    private var leaveTimer: Timer?
+    private let frontWindow = FrontWindowWatcher()
+    private var saveFailed = false
+
+    init(state: SavedState, file: StateFile) {
+        self.state = state
+        self.file = file
+        super.init()
+    }
+
+    func start() {
+        rememberScreens()
+        syncWindows()
+        registerHotkeys()
+        NativeDock.apply(hidden: state.settings.hideNativeDock)
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(frontChanged), name: name, object: nil)
+        }
+        frontWindow.changed = { [weak self] in self?.scheduleKeepClear() }
+        watchPointer()
+        frontChanged()
+        // Full screen normally changes the Space, which is an event. This catches games that only cover the screen.
+        let slow = Timer.scheduledTimer(timeInterval: 15, target: self, selector: #selector(checkFullscreen), userInfo: nil, repeats: true)
+        slow.tolerance = 5
+    }
+
+    /// Mouse movement wakes the app, so it is followed only while a dock needs it.
+    private func watchPointer() {
+        let needed = state.docks.contains { $0.autohide || $0.expandOnHover }
+        guard needed == monitors.isEmpty else { return }
+        guard needed else {
+            monitors.forEach(NSEvent.removeMonitor)
+            monitors = []
+            return
+        }
+        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] _ in self?.pointerEvent() }) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] in self?.pointerEvent(); return $0 }) { monitors.append(local) }
+    }
+
+    // MARK: Editing
+
+    func dock(_ id: UUID) -> Dock? { state.docks.first { $0.id == id } }
+
+    func update(_ id: UUID, _ change: (inout Dock) -> Void) {
+        guard let index = state.docks.firstIndex(where: { $0.id == id }) else { return }
+        var dock = state.docks[index]
+        change(&dock)
+        state.docks[index] = dock
+    }
+
+    func updateItem(_ item: UUID, in dock: UUID, _ change: (inout DockItem) -> Void) {
+        update(dock) { dock in
+            if let index = dock.items.firstIndex(where: { $0.id == item }) { change(&dock.items[index]) }
+        }
+    }
+
+    func updateWidget(_ item: UUID, in dock: UUID, _ change: (inout WidgetConfig) -> Void) {
+        updateItem(item, in: dock) { item in
+            guard var widget = item.widget else { return }
+            change(&widget)
+            item.widget = widget
+        }
+    }
+
+    @discardableResult
+    func addDock() -> UUID {
+        let dock = Dock(name: "Dock \(state.docks.count + 1)")
+        state.docks.append(dock)
+        return dock.id
+    }
+
+    func duplicate(_ id: UUID) {
+        guard var copy = dock(id) else { return }
+        copy.id = UUID()
+        copy.name += " copy"
+        copy.hotkey = nil
+        copy.origin = copy.origin.map { CGPoint(x: $0.x + 24, y: $0.y + 24) }
+        // Stored keys and shelf files belong to the original widgets.
+        copy.items = copy.items.map { var item = $0; item.id = UUID(); item.widget?.files = []; return item }
+        state.docks.append(copy)
+    }
+
+    func removeDock(_ id: UUID) {
+        guard let dock = dock(id), confirm("Remove “\(dock.name)”?", "The apps and files in it are not deleted.", "Remove") else { return }
+        dock.items.forEach(cleanUp)
+        state.docks.removeAll { $0.id == id }
+    }
+
+    func removeItem(_ item: DockItem, from dock: UUID) {
+        if item.widget?.type == .shelf, item.widget?.files.isEmpty == false,
+           !confirm("Remove the shelf?", "Copies kept on it are moved to the Trash. Original files stay where they are.", "Remove") { return }
+        cleanUp(item)
+        update(dock) { $0.items.removeAll { $0.id == item.id } }
+    }
+
+    private func cleanUp(_ item: DockItem) {
+        if item.widget?.type == .stripe { Keychain.delete(item.id.uuidString) }
+        if item.widget?.type == .shelf { Shelf.discard(item.widget?.files ?? []) }
+    }
+
+    func chooseItems(for id: UUID) {
+        let open = NSOpenPanel()
+        open.directoryURL = URL(filePath: "/Applications")
+        open.canChooseDirectories = true
+        open.allowsMultipleSelection = true
+        open.treatsFilePackagesAsDirectories = false
+        NSApp.activate()
+        guard open.runModal() == .OK else { return }
+        update(id) { dock in open.urls.forEach { dock.add($0) } }
+    }
+
+    func confirm(_ title: String, _ detail: String, _ action: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.addButton(withTitle: action).hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    func report(_ error: Error) {
+        NSApp.activate()
+        NSAlert(error: error).runModal()
+    }
+
+    // MARK: Saving
+
+    private func stateChanged(from old: SavedState) {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(save), object: nil)
+        perform(#selector(save), with: nil, afterDelay: 0.3)
+        if old.docks != state.docks { syncWindows(); watchPointer(); LiveState.shared.refresh() }
+        if old.settings != state.settings { LiveState.shared.refresh(); frontChanged() }
+        if old.docks.map(\.hotkey) != state.docks.map(\.hotkey) { registerHotkeys() }
+        if old.settings.hideNativeDock != state.settings.hideNativeDock { NativeDock.apply(hidden: state.settings.hideNativeDock) }
+    }
+
+    @objc func save() {
+        do {
+            try file.save(state)
+            saveFailed = false
+        } catch {
+            if !saveFailed { saveFailed = true; report(error) }
+        }
+    }
+
+    // MARK: Windows
+
+    private func syncWindows() {
+        for id in windows.keys where dock(id) == nil { windows.removeValue(forKey: id)?.panel.close() }
+        for dock in state.docks {
+            if windows[dock.id] == nil {
+                let id = dock.id
+                let view = DockView(dockID: id).environmentObject(self).environmentObject(LiveState.shared)
+                    .modifier(SizeReader { [weak self] size in
+                        // Resizing the window inside SwiftUI's own layout pass is not allowed.
+                        DispatchQueue.main.async { self?.windows[id]?.size = size; self?.layout(id) }
+                    })
+                windows[id] = Window(panel: DockPanel(content: view))
+                windows[id]?.panel.setFrame(CGRect(x: 0, y: 0, width: 10, height: 10), display: false)
+                windows[id]?.panel.alphaValue = 0
+                windows[id]?.panel.orderFrontRegardless()
+            }
+            windows[dock.id]?.panel.title = dock.name
+            windows[dock.id]?.panel.level = dock.onDesktop ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1) : .floating
+            layout(dock.id)
+        }
+    }
+
+    func screen(for dock: Dock) -> NSScreen? {
+        guard !dock.screens.isEmpty else { return NSScreen.screens.first }
+        let connected = NSScreen.screens.compactMap(\.identity)
+        guard let found = dock.screens.lazy.compactMap({ $0.match(in: connected) }).first else { return nil }
+        return NSScreen.screens.first { $0.identity?.id == found.id }
+    }
+
+    /// Length of a dock that fills its edge, or nil when it hugs its items.
+    func fullLength(_ dock: Dock) -> CGFloat? {
+        guard dock.placement == .fixed, dock.fullWidth, !isCollapsed(dock), let area = screen(for: dock)?.visibleFrame else { return nil }
+        return (dock.edge.isVertical ? area.height : area.width) - dock.margin * 2
+    }
+
+    func isCollapsed(_ dock: Dock) -> Bool {
+        dock.collapsible && dock.collapsed && !(dock.expandOnHover && hovered.contains(dock.id))
+    }
+
+    func frame(of id: UUID?) -> CGRect? { id.flatMap { windows[$0]?.shown == true ? windows[$0]?.panel.frame : nil } }
+
+    private func target(_ dock: Dock, size: CGSize) -> CGRect? {
+        guard let screen = screen(for: dock) else { return nil }
+        let area = screen.visibleFrame
+        if dock.placement == .fixed {
+            return Geometry.fixedFrame(size: size, edge: dock.edge, along: dock.along, margin: dock.margin, in: area)
+        }
+        if let origin = dock.origin {
+            let frame = CGRect(origin: origin, size: size)
+            let allowed = dock.screens.isEmpty ? NSScreen.screens : [screen]
+            if allowed.contains(where: { $0.frame.intersects(frame) }) { return frame }
+        }
+        return Geometry.fixedFrame(size: size, edge: .bottom, along: 0.5, margin: 12, in: area)
+    }
+
+    private func layout(_ id: UUID) {
+        guard let dock = dock(id), let window = windows[id], window.size.width > 0, !window.dragging else { return }
+        let screen = screen(for: dock)
+        let visible = Visibility(
+            wanted: dock.visible, focusShows: focusShow.contains(id), focusHides: focusHide.contains(id),
+            screenConnected: screen != nil, fullscreen: screen?.identity.map { fullscreenScreens.contains($0.id) } ?? false,
+            hideInFullscreen: dock.hideInFullscreen, autohide: dock.autohide, revealed: window.revealed).isVisible
+        if let target = target(dock, size: window.size), window.panel.frame != target { window.panel.setFrame(target, display: true) }
+        guard visible != window.shown else {
+            // A dock that starts hidden is only on screen, fully transparent, until it has been measured.
+            if !visible { window.panel.orderOut(nil) }
+            return
+        }
+        window.shown = visible
+        if !visible, Popup.shared.dockID == id { Popup.shared.close() }
+        window.panel.ignoresMouseEvents = !visible
+        if visible { window.panel.orderFrontRegardless() }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
+            window.panel.animator().alphaValue = visible ? 1 : 0
+        } completionHandler: {
+            // Ordered out so VoiceOver does not find invisible docks.
+            MainActor.assumeIsolated { if !window.shown { window.panel.orderOut(nil) } }
+        }
+    }
+
+    // MARK: Dragging
+
+    func beginDrag(_ id: UUID) {
+        guard dock(id)?.locked == false else { return }
+        Popup.shared.close()
+        windows[id]?.dragging = true
+    }
+
+    func drag(_ id: UUID, to origin: CGPoint) {
+        guard let window = windows[id], window.dragging else { return }
+        var frame = CGRect(origin: origin, size: window.panel.frame.size)
+        if state.settings.snapping, let area = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })?.visibleFrame {
+            frame = Geometry.snap(frame, in: area)
+        }
+        window.panel.setFrameOrigin(frame.origin)
+    }
+
+    func endDrag(_ id: UUID) {
+        guard let window = windows[id], window.dragging else { return }
+        window.dragging = false
+        let frame = window.panel.frame
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+        update(id) { dock in
+            dock.origin = frame.origin
+            guard let screen else { return }
+            if dock.placement == .fixed { (dock.edge, dock.along) = Geometry.nearestEdge(frame, in: screen.visibleFrame) }
+            if let identity = screen.identity, dock.placement == .fixed || !dock.screens.isEmpty {
+                dock.screens.removeAll { $0.id == identity.id }
+                dock.screens.insert(identity, at: 0)
+            }
+        }
+        layout(id)
+    }
+
+    // MARK: Hiding
+
+    /// Mice report up to 1,000 moves a second; 20 checks are enough.
+    private func pointerEvent() {
+        guard !pointerCheckPending else { return }
+        pointerCheckPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.pointerCheckPending = false
+            self?.checkPointer()
+        }
+    }
+
+    private func checkPointer() {
+        leaveTimer?.invalidate()
+        leaveTimer = nil
+        var wait: Double?
+        let mouse = NSEvent.mouseLocation
+        for dock in state.docks where dock.autohide || dock.expandOnHover {
+            guard let window = windows[dock.id], let screen = screen(for: dock) else { continue }
+            let frame = window.panel.frame
+            let inside: Bool
+            if !dock.autohide || window.revealed {
+                inside = frame.insetBy(dx: -8, dy: -8).contains(mouse)
+                    || (Popup.shared.dockID == dock.id && Popup.shared.frame?.insetBy(dx: -8, dy: -16).contains(mouse) == true)
+                    || (dock.placement == .fixed && Geometry.revealZone(frame, edge: dock.edge, screen: screen.frame).contains(mouse))
+            } else if dock.placement == .fixed {
+                inside = Geometry.revealZone(frame, edge: dock.edge, screen: screen.frame).contains(mouse)
+            } else {
+                inside = frame.contains(mouse)
+            }
+            if inside {
+                window.leftAt = nil
+                if !window.revealed { window.revealed = true; layout(dock.id) }
+                if window.shown, !hovered.contains(dock.id) { hovered.insert(dock.id) }
+            } else if window.revealed || hovered.contains(dock.id) {
+                let left = window.leftAt ?? Date()
+                window.leftAt = left
+                if Date().timeIntervalSince(left) >= dock.hideDelay, NSEvent.pressedMouseButtons == 0 {
+                    window.revealed = false
+                    window.leftAt = nil
+                    hovered.remove(dock.id)
+                    layout(dock.id)
+                } else {
+                    wait = min(wait ?? .infinity, max(0.1, dock.hideDelay - Date().timeIntervalSince(left)))
+                }
+            }
+        }
+        if let wait {
+            leaveTimer = .scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.checkPointer() } }
+        }
+    }
+
+    @objc private func frontChanged() {
+        checkFullscreen()
+        // The window is still animating when the event arrives, so look again once it has settled.
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(checkFullscreen), object: nil)
+        perform(#selector(checkFullscreen), with: nil, afterDelay: 1)
+        frontWindow.follow(state.settings.reserveSpace ? NSWorkspace.shared.frontmostApplication : nil)
+        if state.settings.reserveSpace { scheduleKeepClear() }
+    }
+
+    @objc private func checkFullscreen() {
+        let full = state.docks.contains { $0.hideInFullscreen && $0.visible } ? Fullscreen.screens() : []
+        if full != fullscreenScreens { fullscreenScreens = full; state.docks.forEach { layout($0.id) } }
+    }
+
+    private func scheduleKeepClear() {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(keepClear), object: nil)
+        perform(#selector(keepClear), with: nil, afterDelay: 0.3)
+    }
+
+    func toggle(_ id: UUID) {
+        guard let dock = dock(id), let window = windows[id] else { return }
+        if dock.autohide && dock.visible {
+            window.revealed.toggle()
+            // A dock opened from the keyboard stays for a moment even though the pointer is elsewhere.
+            window.leftAt = window.revealed ? Date().addingTimeInterval(3) : nil
+            layout(id)
+            checkPointer()
+        } else {
+            update(id) { $0.visible.toggle() }
+        }
+        guard window.shown else { return }
+        window.panel.makeKey()
+        if dock.hideAfterHotkey, !dock.autohide {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3 + dock.hideDelay) { [weak self] in
+                guard window.shown, !window.panel.frame.contains(NSEvent.mouseLocation) else { return }
+                self?.update(id) { $0.visible = false }
+            }
+        }
+    }
+
+    func applyFocus(show: Set<UUID>, hide: Set<UUID>) {
+        focusShow = show
+        focusHide = hide
+        state.docks.forEach { layout($0.id) }
+    }
+
+    private func registerHotkeys() {
+        rejectedHotkeys = Hotkeys.shared.register(state.docks.compactMap { dock in
+            dock.hotkey.map { ($0, { [weak self] in self?.toggle(dock.id) }) }
+        })
+    }
+
+    // MARK: Screens
+
+    @objc private func screensChanged() {
+        rememberScreens()
+        objectWillChange.send()
+        state.docks.forEach { layout($0.id) }
+    }
+
+    private func rememberScreens() {
+        for screen in NSScreen.screens.compactMap(\.identity) where !state.knownScreens.contains(where: { $0.id == screen.id }) {
+            state.knownScreens.append(screen)
+        }
+    }
+
+    func forget(_ screen: ScreenID) {
+        state.knownScreens.removeAll { $0.id == screen.id }
+        for index in state.docks.indices { state.docks[index].screens.removeAll { $0.id == screen.id } }
+    }
+
+    /// shortcut: only the front window is adjusted; observe every app if background windows need it too.
+    @objc private func keepClear() {
+        guard state.settings.reserveSpace, Permission.accessibility else { return }
+        guard NSEvent.pressedMouseButtons == 0 else { return scheduleKeepClear() }
+        guard
+              let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid(),
+              let window = AX.app(app.processIdentifier).child(kAXFocusedWindowAttribute),
+              window.isStandardWindow, !window.fullscreen, let raw = window.frame else { return }
+        let height = NSScreen.primaryHeight
+        var frame = Geometry.flip(raw, primaryHeight: height)
+        let original = frame
+        for dock in state.docks where dock.placement == .fixed && !dock.autohide && !dock.onDesktop {
+            guard let area = self.frame(of: dock.id), let screen = screen(for: dock)?.visibleFrame else { continue }
+            let expanded = frame.width > screen.width * 0.9 || frame.height > screen.height * 0.9
+            guard expanded || state.settings.reserveOnMove else { continue }
+            frame = Geometry.clear(frame, of: area, edge: dock.edge) ?? frame
+        }
+        if frame != original { window.frame = Geometry.flip(frame, primaryHeight: height) }
+    }
+}
+
+enum Fullscreen {
+    @MainActor static func screens() -> Set<String> {
+        var result: Set<String> = []
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        func frames(_ keep: ([String: Any]) -> Bool) -> [CGRect] {
+            list.filter(keep).compactMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
+                .map { Geometry.flip($0, primaryHeight: NSScreen.primaryHeight) }
+        }
+        let windows = frames { $0[kCGWindowLayer as String] as? Int == 0 && $0[kCGWindowOwnerPID as String] as? pid_t != getpid() }
+        let menuBars = frames { $0[kCGWindowName as String] as? String == "Menubar" }
+        for screen in NSScreen.screens {
+            // On displays with a notch, full-screen windows stop below it; the hidden menu bar tells them from a zoomed window.
+            var belowNotch = screen.frame
+            belowNotch.size.height -= screen.safeAreaInsets.top
+            let notched = screen.safeAreaInsets.top > 0 && !menuBars.contains { $0.intersects(screen.frame) }
+            if windows.contains(where: { $0 == screen.frame || (notched && $0 == belowNotch) }), let id = screen.identity?.id { result.insert(id) }
+        }
+        return result
+    }
+}
+
+/// Reports when the front app's windows move, resize or change focus.
+@MainActor
+final class FrontWindowWatcher {
+    var changed: (() -> Void)?
+    private var observer: AXObserver?
+    private var pid: pid_t?
+
+    func follow(_ app: NSRunningApplication?) {
+        let target = Permission.accessibility && app?.processIdentifier != getpid() ? app?.processIdentifier : nil
+        guard target != pid || (target != nil && observer == nil) else { return }
+        if let observer { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode) }
+        observer = nil
+        pid = target
+        guard let target else { return }
+        var created: AXObserver?
+        AXObserverCreate(target, { _, _, _, context in
+            guard let context else { return }
+            let watcher = Unmanaged<FrontWindowWatcher>.fromOpaque(context).takeUnretainedValue()
+            MainActor.assumeIsolated { watcher.changed?() }
+        }, &created)
+        guard let created else { return }
+        // Unretained is safe: the controller owns this object for the whole life of the app.
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        for name in [kAXWindowMovedNotification, kAXWindowResizedNotification, kAXFocusedWindowChangedNotification] {
+            AXObserverAddNotification(created, AX.app(target).element, name as CFString, context)
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .defaultMode)
+        observer = created
+    }
+}

@@ -1,0 +1,118 @@
+import XCTest
+
+final class LogicTests: XCTestCase {
+    // A second screen to the left, so coordinates are negative.
+    private let area = CGRect(x: -1000, y: 50, width: 1000, height: 800)
+    private let size = CGSize(width: 200, height: 60)
+
+    func testEdgesRoundTrip() {
+        for edge in Edge.allCases {
+            let frame = Geometry.fixedFrame(size: size, edge: edge, along: 0.25, margin: 5, in: area)
+            XCTAssertTrue(area.contains(frame))
+            let found = Geometry.nearestEdge(frame, in: area)
+            XCTAssertEqual(found.edge, edge)
+            XCTAssertEqual(found.along, 0.25, accuracy: 0.001)
+        }
+    }
+
+    func testOversizedDockStaysAtStart() {
+        let frame = Geometry.fixedFrame(size: CGSize(width: 2000, height: 60), edge: .bottom, along: 0.5, margin: 0, in: area)
+        XCTAssertEqual(frame.minX, area.minX)
+    }
+
+    func testSnap() {
+        XCTAssertEqual(Geometry.snap(CGRect(x: -992, y: 300, width: 200, height: 60), in: area).minX, -1000)
+        XCTAssertEqual(Geometry.snap(CGRect(x: -900, y: 300, width: 200, height: 60), in: area).minX, -900)
+    }
+
+    func testClearMovesWindowOffDock() {
+        let window = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let docks: [(Edge, CGRect)] = [(.bottom, CGRect(x: 300, y: 8, width: 400, height: 60)), (.top, CGRect(x: 300, y: 730, width: 400, height: 60)),
+                                       (.left, CGRect(x: 8, y: 200, width: 60, height: 400)), (.right, CGRect(x: 930, y: 200, width: 60, height: 400))]
+        for (edge, dock) in docks {
+            let result = Geometry.clear(window, of: dock, edge: edge)
+            XCTAssertNotNil(result)
+            XCTAssertFalse(result!.intersects(dock))
+            XCTAssertTrue(window.contains(result!))
+            XCTAssertNil(Geometry.clear(result!, of: dock, edge: edge))
+        }
+        XCTAssertNil(Geometry.clear(CGRect(x: 300, y: 0, width: 300, height: 190), of: docks[0].1, edge: .bottom), "would become too small")
+    }
+
+    func testFlipIsItsOwnInverse() {
+        let rect = CGRect(x: 10, y: 20, width: 30, height: 40)
+        XCTAssertEqual(Geometry.flip(Geometry.flip(rect, primaryHeight: 900), primaryHeight: 900), rect)
+    }
+
+    func testVisibility() {
+        XCTAssertTrue(Visibility().isVisible)
+        XCTAssertFalse(Visibility(autohide: true).isVisible)
+        XCTAssertTrue(Visibility(autohide: true, revealed: true).isVisible)
+        XCTAssertFalse(Visibility(fullscreen: true, autohide: true, revealed: true).isVisible)
+        XCTAssertTrue(Visibility(fullscreen: true, hideInFullscreen: false).isVisible)
+        XCTAssertTrue(Visibility(wanted: false, focusShows: true).isVisible)
+        XCTAssertFalse(Visibility(focusShows: true, focusHides: true).isVisible)
+        XCTAssertFalse(Visibility(screenConnected: false).isVisible)
+    }
+
+    func testIdenticalMonitors() {
+        let a = ScreenID(id: "A", name: "Dell", vendor: 1, model: 2, serial: 0), b = ScreenID(id: "B", name: "Dell", vendor: 1, model: 2, serial: 0)
+        let old = ScreenID(id: "old", name: "Dell", vendor: 1, model: 2, serial: 0)
+        XCTAssertEqual(b.match(in: [a, b]), b)
+        XCTAssertEqual(old.match(in: [a]), a)
+        XCTAssertNil(old.match(in: [a, b]), "ambiguous")
+        XCTAssertNil(old.match(in: []))
+    }
+
+    func testStripeAmounts() {
+        let us = Locale(identifier: "en_US")
+        XCTAssertEqual(Stripe.format(.init(amount: 123456, currency: "usd"), locale: us), "$1,234.56")
+        XCTAssertEqual(Stripe.format(.init(amount: -50, currency: "usd"), locale: us), "-$0.50")
+        XCTAssertEqual(Stripe.format(.init(amount: 1234, currency: "jpy"), locale: us), "¥1,234")
+        XCTAssertTrue(Stripe.format(.init(amount: 1234, currency: "kwd"), locale: us).hasSuffix("1.234"))
+        XCTAssertFalse(Stripe.isRestrictedKey("sk_live_x"))
+    }
+
+    func testPetAndBadge() {
+        let now = Date()
+        XCTAssertEqual(Pet.level(since: now.addingTimeInterval(-3600), now: now, hours: 2), 0.5, accuracy: 0.001)
+        XCTAssertEqual(Pet.level(since: .distantPast, now: now, hours: 2), 0)
+        XCTAssertEqual(Badge.text("120", full: false), "99+")
+        XCTAssertEqual(Badge.text("120", full: true), "120")
+        XCTAssertEqual(Badge.text("•", full: false), "•")
+    }
+
+    func testNativeDockSettingsComeBack() {
+        let suite = "berth-test-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var dock: [String: Any] = ["autohide": false, "autohide-delay": 0.3]
+        let prefs = NativeDockPrefs(defaults: defaults, read: { dock[$0] }, write: { dock[$0] = $1 })
+        XCTAssertFalse(prefs.restore(), "nothing to restore yet")
+        XCTAssertTrue(prefs.hide())
+        XCTAssertEqual(dock["autohide"] as? Bool, true)
+        XCTAssertFalse(prefs.hide(), "a second hide must not overwrite the saved values")
+        XCTAssertTrue(prefs.restore())
+        XCTAssertEqual(dock["autohide"] as? Bool, false)
+        XCTAssertEqual(dock["autohide-delay"] as? Double, 0.3)
+        XCTAssertNil(dock["autohide-time-modifier"])
+        XCTAssertFalse(prefs.restore())
+    }
+
+    func testPetMovesSmoothlyAndRests() {
+        let start = Date(timeIntervalSinceReferenceDate: 6000)
+        func frame(_ seconds: Double, sad: Bool = false, still: Bool = false) -> Pet.Frame {
+            Pet.frame(at: start.addingTimeInterval(seconds), playedAt: .distantPast, sad: sad, still: still)
+        }
+        XCTAssertEqual(frame(0).travel, 0)
+        XCTAssertEqual(frame(6).travel, 1, accuracy: 0.001)
+        XCTAssertEqual(frame(11.99).travel, 0, accuracy: 0.01)
+        XCTAssertFalse(frame(3).mirrored)
+        XCTAssertTrue(frame(9).mirrored)
+        XCTAssertEqual(frame(20).pose.mood, .sitting)
+        XCTAssertEqual(frame(40).pose.mood, .asleep)
+        XCTAssertEqual(frame(3, sad: true).pose.mood, .sad)
+        XCTAssertNil(frame(3, still: true).next)
+        XCTAssertEqual(Pet.frame(at: start, playedAt: start.addingTimeInterval(-1), sad: true, still: false).pose.mood, .happy)
+    }
+}
