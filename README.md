@@ -48,6 +48,9 @@ Right-click a dock to add one.
 | App group | Opens a set of apps with one click, and can hide everything else. Right-click to quit them all. |
 | Now playing | The song playing in Music, Spotify or YouTube Music in a browser. Click to play or pause; right-click for next and previous. Optionally also shows every other app playing sound, such as your browser. |
 | System stats | Processor, memory, battery, network speed or free disk space, updated only while on screen. |
+| Camera & mic | Turns green while a camera is on and orange while apps record from a microphone, with their icons. |
+| Clipboard history | Your recent copies, text and files. Click one to copy it again. Kept in memory only; passwords are never kept. |
+| Weather | Current conditions and a 4-day forecast for a city you choose. |
 | Virtual pet | A cat that walks, naps and wants feeding. |
 | Spacer, divider | Group your items. |
 
@@ -81,7 +84,7 @@ All of them are optional. Berth asks for each one only when you turn on a featur
 | Automation (Finder) | Emptying the Trash |
 | Automation (Music, Spotify, browsers) | Play, pause and skip from the Now playing widget, and reading YouTube Music tabs |
 
-Berth only goes online for the Public IP widget (api.ipify.org), the Stripe widget (api.stripe.com, with a restricted read-only key kept in your Keychain) and when you download a custom icon.
+Berth only goes online for the Weather widget (open-meteo.com, which receives only your chosen city's coordinates), the Public IP widget (api.ipify.org), the Stripe widget (api.stripe.com, with a restricted read-only key kept in your Keychain) and when you download a custom icon.
 
 ## Build from source
 
@@ -131,5 +134,7 @@ GitHub then lists **Berth.zip** under the release, along with the source code as
 ## Known limits
 
 - Badges appear only for apps that are in the macOS Dock.
+- macOS says when a camera is in use but not which app is using it.
+- Clipboard history keeps text and files, not images.
 - Now playing shows song names for Music, Spotify and YouTube Music only. Browsers and other apps appear as "playing sound" without a title (macOS 14.2 or later).
 - macOS doesn't say which Space a minimised window is in, so minimised apps appear in every Space.

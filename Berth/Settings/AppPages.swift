@@ -346,6 +346,18 @@ struct WidgetSettings: View {
                 ChoicePicker("Show", $config.stat)
                 NumberSlider("Update every", $config.statSeconds, 1...30, unit: " s")
                 Text("Figures are read only while the widget is on screen.").font(.caption).foregroundStyle(.secondary)
+            case .privacy:
+                Text("The camera turns green while any app uses it; macOS doesn’t say which. The microphone turns orange and shows the apps recording. Needs macOS 14.2 or later for the microphone.")
+                    .font(.caption).foregroundStyle(.secondary)
+            case .clipboard:
+                NumberSlider("Remember", $config.historySize, 5...100, unit: " items")
+                Text("Kept in memory only and cleared when Berth quits. Passwords and other copies that apps mark as private are never kept.")
+                    .font(.caption).foregroundStyle(.secondary)
+            case .weather:
+                PlacePicker(config: $config)
+                Toggle("Fahrenheit", isOn: $config.fahrenheit)
+                NumberSlider("Refresh every", $config.refreshMinutes, 10...120, unit: " min")
+                Text("Forecasts come from Open-Meteo.com. Only the city’s coordinates are sent.").font(.caption).foregroundStyle(.secondary)
             case nil: Text("This widget was made by a newer version of Berth. It is kept but can’t be shown.")
             }
         }
@@ -413,5 +425,40 @@ struct WelcomeView: View {
         }
         .padding(30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Finds a city by name with Open-Meteo, so no location permission is needed.
+struct PlacePicker: View {
+    @Binding var config: WidgetConfig
+    @State private var search = ""
+    @State private var results: [Weather.Place] = []
+    @State private var problem: String?
+
+    var body: some View {
+        LabeledContent("City") { Text(config.place.isEmpty ? "None" : config.place) }
+        HStack {
+            TextField("Search for a city", text: $search).onSubmit { Task { await find() } }
+            Button("Find") { Task { await find() } }.disabled(search.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        if let problem { Text(problem).foregroundStyle(.orange) }
+        ForEach(results, id: \.self) { place in
+            Button(place.label) {
+                config.place = place.name
+                config.latitude = place.latitude
+                config.longitude = place.longitude
+                results = []
+                search = ""
+            }
+        }
+    }
+
+    private func find() async {
+        problem = nil
+        do {
+            let (data, _) = try await URLSession(configuration: .ephemeral).data(from: Weather.searchURL(search.trimmingCharacters(in: .whitespaces)))
+            results = try JSONDecoder().decode(Weather.Places.self, from: data).results ?? []
+            if results.isEmpty { problem = "No city found with that name." }
+        } catch { problem = "Couldn’t search. Check your internet connection." }
     }
 }

@@ -177,4 +177,30 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(Geometry.fit(current: 1, length: 500, room: 1000), 1)
         XCTAssertEqual(Geometry.fit(current: 1, length: 100_000, room: 1000), 0.25, "never smaller than a quarter")
     }
+
+    func testClipboardHistoryKeepsNewestOnceAndSkipsPasswords() {
+        var list: [Clip] = []
+        for text in ["a", "b", "a", "c"] { list = ClipHistory.adding(Clip(text: text), to: list, limit: 2) }
+        XCTAssertEqual(list.map(\.text), ["c", "a"], "newest first, no duplicates, at most the limit")
+        XCTAssertEqual(ClipHistory.adding(Clip(text: "  \n"), to: list, limit: 5), list, "blank copies are ignored")
+        XCTAssertEqual(ClipHistory.adding(Clip(files: [URL(filePath: "/x")]), to: [], limit: 5).count, 1)
+        XCTAssertFalse(ClipHistory.shouldKeep(types: ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"]))
+        XCTAssertTrue(ClipHistory.shouldKeep(types: ["public.utf8-plain-text"]))
+    }
+
+    func testWeatherForecastAndCodes() throws {
+        let json = """
+        {"current":{"temperature_2m":21.6,"weather_code":2,"is_day":0},
+         "daily":{"time":["2026-12-18","2026-12-19"],"weather_code":[61,95],"temperature_2m_max":[24.1,22],"temperature_2m_min":[15.5,14]}}
+        """
+        let forecast = try JSONDecoder().decode(Weather.Forecast.self, from: Data(json.utf8))
+        XCTAssertEqual(Weather.degrees(forecast.current.temperature_2m), "22°")
+        XCTAssertEqual(Weather.symbol(forecast.current.weather_code, day: false), "cloud.moon.fill")
+        XCTAssertEqual(Weather.describe(forecast.daily.weather_code[1]), "Thunderstorm")
+        XCTAssertEqual(Weather.describe(1000), "Unknown")
+        let url = Weather.forecastURL(latitude: 18.52, longitude: 73.86, fahrenheit: true).absoluteString
+        XCTAssertTrue(url.hasPrefix("https://api.open-meteo.com/") && url.contains("temperature_unit=fahrenheit") && url.contains("latitude=18.52"))
+        XCTAssertEqual(Weather.Place(name: "Pune", latitude: 0, longitude: 0, country: "India", admin1: "Maharashtra").label, "Pune, Maharashtra, India")
+        XCTAssertTrue(Weather.searchURL("São Paulo").absoluteString.contains("S%C3%A3o"))
+    }
 }

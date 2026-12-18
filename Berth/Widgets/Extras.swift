@@ -162,3 +162,191 @@ struct StatsWidget: View {
         return level > 0.85 ? .red : level > 0.6 ? .orange : .green
     }
 }
+
+/// Lights up while a camera is on or an app is recording from a microphone, and shows which apps are recording.
+struct PrivacyWidget: View {
+    @ObservedObject var camera = Camera.shared
+    @ObservedObject var audio = AudioSources.shared
+    let size: Double
+    let vertical: Bool
+
+    var body: some View {
+        let recording = audio.recording
+        let stack = vertical ? AnyLayout(VStackLayout(spacing: size * 0.1)) : AnyLayout(HStackLayout(spacing: size * 0.1))
+        Button { recording.first?.activate() } label: {
+            stack {
+                Image(systemName: camera.inUse ? "video.fill" : "video.slash")
+                    .foregroundStyle(camera.inUse ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+                Image(systemName: recording.isEmpty ? "mic.slash" : "mic.fill")
+                    .foregroundStyle(recording.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+                ForEach(recording.prefix(3), id: \.processIdentifier) { app in
+                    Image(nsImage: app.icon ?? NSImage()).resizable().frame(width: size * 0.45, height: size * 0.45)
+                }
+            }
+            .font(.system(size: size * 0.32))
+            .frame(minWidth: size, minHeight: size)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(summary(recording))
+        .accessibilityLabel(summary(recording))
+    }
+
+    private func summary(_ recording: [NSRunningApplication]) -> String {
+        let camera = camera.inUse ? "Camera on" : "Camera off"
+        let mic = recording.isEmpty ? "microphone off" : "microphone used by " + recording.compactMap(\.localizedName).joined(separator: ", ")
+        return "\(camera), \(mic)"
+    }
+}
+
+struct ClipboardPopup: View {
+    @ObservedObject var clipboard = Clipboard.shared
+    @State private var search = ""
+
+    var body: some View {
+        let shown = clipboard.clips.filter { clip in
+            search.isEmpty || (clip.text ?? clip.files.map(\.lastPathComponent).joined(separator: " ")).localizedCaseInsensitiveContains(search)
+        }
+        VStack(alignment: .leading) {
+            HStack {
+                TextField("Search", text: $search).textFieldStyle(.roundedBorder)
+                Button("Clear") { clipboard.clear() }.disabled(clipboard.clips.isEmpty)
+            }
+            if shown.isEmpty {
+                Text(clipboard.clips.isEmpty ? "Things you copy appear here. Passwords are never kept." : "Nothing matches.")
+                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 80)
+            } else {
+                List(shown, id: \.self) { clip in
+                    Button { clipboard.copy(clip); Popup.shared.close() } label: { row(clip) }
+                        .buttonStyle(.plain)
+                        .contextMenu { Button("Remove from History") { clipboard.remove(clip) } }
+                        .help("Click to copy")
+                }
+                .frame(height: 280)
+            }
+        }
+        .frame(width: 380)
+    }
+
+    @ViewBuilder private func row(_ clip: Clip) -> some View {
+        HStack {
+            if let text = clip.text {
+                Image(systemName: "text.alignleft").foregroundStyle(.secondary)
+                Text(text.trimmingCharacters(in: .whitespacesAndNewlines)).lineLimit(2)
+            } else {
+                Image(nsImage: Icons.file(clip.files[0])).resizable().frame(width: 20, height: 20)
+                Text(clip.files.count == 1 ? clip.files[0].lastPathComponent : "\(clip.files[0].lastPathComponent) and \(clip.files.count - 1) more").lineLimit(1)
+            }
+            Spacer()
+        }
+        .contentShape(Rectangle())
+        .accessibilityLabel(clip.text ?? clip.files.map(\.lastPathComponent).joined(separator: ", "))
+    }
+}
+
+/// Forecasts shared by the weather widgets and their pop-ups.
+@MainActor
+final class WeatherStore: ObservableObject {
+    static let shared = WeatherStore()
+    @Published private(set) var forecasts: [String: Weather.Forecast] = [:]
+    @Published private(set) var failed: Set<String> = []
+
+    static func key(_ config: WidgetConfig) -> String { "\(config.latitude),\(config.longitude),\(config.fahrenheit)" }
+
+    func load(_ config: WidgetConfig) async {
+        let key = Self.key(config)
+        do {
+            let (data, response) = try await URLSession(configuration: .ephemeral).data(from: Weather.forecastURL(latitude: config.latitude, longitude: config.longitude, fahrenheit: config.fahrenheit))
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            forecasts[key] = try JSONDecoder().decode(Weather.Forecast.self, from: data)
+            failed.remove(key)
+        } catch is CancellationError {
+        } catch let error as URLError where error.code == .cancelled {
+        } catch { failed.insert(key) }
+    }
+}
+
+struct WeatherWidget: View {
+    @ObservedObject var store = WeatherStore.shared
+    let config: WidgetConfig
+    let size: Double
+    let open: () -> Void
+
+    var body: some View {
+        let forecast = store.forecasts[WeatherStore.key(config)]
+        Button(action: open) {
+            VStack(spacing: 1) {
+                if config.place.isEmpty {
+                    Image(systemName: "cloud.sun").font(.system(size: size * 0.4))
+                    Text("Set city").font(.system(size: size * 0.18))
+                } else if let now = forecast?.current {
+                    Image(systemName: Weather.symbol(now.weather_code, day: now.is_day == 1)).symbolRenderingMode(.multicolor).font(.system(size: size * 0.4))
+                    Text(Weather.degrees(now.temperature_2m)).font(.system(size: size * 0.24, weight: .medium)).monospacedDigit()
+                } else {
+                    Image(systemName: "cloud").font(.system(size: size * 0.4)).foregroundStyle(.secondary)
+                    Text(store.failed.contains(WeatherStore.key(config)) ? "Offline" : "…").font(.system(size: size * 0.18)).foregroundStyle(.secondary)
+                }
+            }
+            .frame(minWidth: size, minHeight: size)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(forecast.map { "\(config.place): \(Weather.describe($0.current.weather_code)), \(Weather.degrees($0.current.temperature_2m))" } ?? "Weather")
+        .accessibilityLabel(forecast.map { "Weather in \(config.place): \(Weather.describe($0.current.weather_code)), \(Weather.degrees($0.current.temperature_2m))" } ?? "Weather")
+        .task(id: "\(WeatherStore.key(config))-\(config.refreshMinutes)-\(config.place)") {
+            guard !config.place.isEmpty else { return }
+            while !Task.isCancelled {
+                await store.load(config)
+                try? await Task.sleep(for: .seconds(max(config.refreshMinutes, 10) * 60))
+            }
+        }
+    }
+}
+
+struct WeatherPopup: View {
+    @ObservedObject var store = WeatherStore.shared
+    let config: WidgetConfig
+    let settings: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let forecast = store.forecasts[WeatherStore.key(config)] {
+                HStack {
+                    Image(systemName: Weather.symbol(forecast.current.weather_code, day: forecast.current.is_day == 1)).symbolRenderingMode(.multicolor).font(.largeTitle)
+                    VStack(alignment: .leading) {
+                        Text(config.place).font(.headline)
+                        Text("\(Weather.describe(forecast.current.weather_code)), \(Weather.degrees(forecast.current.temperature_2m))").foregroundStyle(.secondary)
+                    }
+                }
+                Divider()
+                ForEach(forecast.daily.time.indices, id: \.self) { index in
+                    let days = forecast.daily
+                    HStack {
+                        Text(day(days.time[index], index)).frame(width: 90, alignment: .leading)
+                        Image(systemName: Weather.symbol(days.weather_code[safe: index] ?? -1)).symbolRenderingMode(.multicolor).frame(width: 30)
+                        Spacer()
+                        Text("\(Weather.degrees(days.temperature_2m_min[safe: index] ?? 0)) / \(Weather.degrees(days.temperature_2m_max[safe: index] ?? 0))").monospacedDigit()
+                    }
+                }
+                Text("Weather data by Open-Meteo.com").font(.caption2).foregroundStyle(.tertiary)
+            } else {
+                Text(config.place.isEmpty ? "Choose a city in the widget’s settings." : "Weather isn’t available right now.").foregroundStyle(.secondary)
+            }
+            Button("Weather Settings…") { Popup.shared.close(); settings() }
+        }
+        .padding(4)
+        .frame(width: 280)
+    }
+
+    private func day(_ text: String, _ index: Int) -> String {
+        if index == 0 { return "Today" }
+        let parser = DateFormatter()
+        parser.dateFormat = "yyyy-MM-dd"
+        guard let date = parser.date(from: text) else { return text }
+        return date.formatted(.dateTime.weekday(.wide))
+    }
+}
+
+extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}

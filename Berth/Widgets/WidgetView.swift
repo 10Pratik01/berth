@@ -58,6 +58,15 @@ struct WidgetView: View {
             .accessibilityLabel(title)
         case .nowPlaying: NowPlayingWidget(size: size, vertical: dock.isVertical, allSources: config.allSources)
         case .systemStats: StatsWidget(config: config, size: size)
+        case .privacy: PrivacyWidget(size: size, vertical: dock.isVertical)
+        case .clipboard: tile(item.customName.isEmpty ? "Clipboard history" : item.customName, symbol: "doc.on.clipboard", count: nil) {
+            popup(ClipboardPopup())
+        }
+        case .weather:
+            WeatherWidget(config: config, size: size) {
+                let settings = { Screens.item(item.id, in: dock.id) }
+                if config.place.isEmpty { settings() } else { popup(WeatherPopup(config: config, settings: settings)) }
+            }
         case nil: Image(systemName: "questionmark.square.dashed").frame(width: size, height: size).help("This widget needs a newer version of Berth")
         }
     }

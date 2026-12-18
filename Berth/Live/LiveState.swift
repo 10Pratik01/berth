@@ -76,7 +76,10 @@ final class LiveState: ObservableObject {
         let wantsTrash = widgets.contains { $0.type == .trash }
         NowPlaying.shared.watch(widgets.contains { $0.type == .nowPlaying })
         // Also how Now playing learns that a browser started playing, for YouTube Music.
-        AudioSources.shared.watch(widgets.contains { $0.type == .nowPlaying })
+        AudioSources.shared.watch(widgets.contains { $0.type == .nowPlaying || $0.type == .privacy })
+        Camera.shared.watch(widgets.contains { $0.type == .privacy })
+        let histories = widgets.filter { $0.type == .clipboard }
+        Clipboard.shared.watch(!histories.isEmpty, limit: Int(histories.map(\.historySize).max() ?? 20))
         poll(wantsDock || wantsSpace)
         watchTrash(wantsTrash)
         guard wantsDock || wantsSpace || wantsTrash else { return }

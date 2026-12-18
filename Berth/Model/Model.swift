@@ -26,7 +26,7 @@ enum LiveMode: String, Choice { case runningApps, wholeDock }
 enum Stat: String, Choice { case processor, memory, battery, network, disk }
 
 enum WidgetKind: String, Choice {
-    case clock, spacer, divider, link, finder, trash, folderStack, shelf, publicIP, stripe, pet, liveDock, spaceApps, appGroup, nowPlaying, systemStats
+    case clock, spacer, divider, link, finder, trash, folderStack, shelf, publicIP, stripe, pet, liveDock, spaceApps, appGroup, nowPlaying, systemStats, privacy, clipboard, weather
     var title: String {
         switch self {
         case .link: "Website"
@@ -38,6 +38,8 @@ enum WidgetKind: String, Choice {
         case .appGroup: "App group"
         case .nowPlaying: "Now playing"
         case .systemStats: "System stats"
+        case .privacy: "Camera & mic"
+        case .clipboard: "Clipboard history"
         default: label
         }
     }
@@ -59,6 +61,9 @@ enum WidgetKind: String, Choice {
         case .appGroup: "square.grid.2x2"
         case .nowPlaying: "music.note"
         case .systemStats: "gauge.with.dots.needle.50percent"
+        case .privacy: "video.badge.ellipsis"
+        case .clipboard: "doc.on.clipboard"
+        case .weather: "cloud.sun"
         }
     }
 }
@@ -110,6 +115,13 @@ struct WidgetConfig: Codable, Equatable {
 
     /// Now playing: also show every other app making sound, such as browsers.
     var allSources = false
+
+    var historySize = 20.0
+
+    var place = ""
+    var latitude = 0.0
+    var longitude = 0.0
+    var fahrenheit = false
 
     var stat = Stat.processor
     var statSeconds = 2.0
