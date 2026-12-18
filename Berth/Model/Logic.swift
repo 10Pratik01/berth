@@ -9,7 +9,8 @@ enum Stripe {
 
     static func format(_ value: Amount, locale: Locale = .current) -> String {
         let code = value.currency.lowercased()
-        let digits = zeroDecimal.contains(code) ? 0 : threeDecimal.contains(code) ? 3 : 2
+        var digits = 2
+        if zeroDecimal.contains(code) { digits = 0 } else if threeDecimal.contains(code) { digits = 3 }
         let amount = Decimal(value.amount) / pow(Decimal(10), digits)
         return amount.formatted(.currency(code: code.uppercased()).precision(.fractionLength(digits)).locale(locale))
     }

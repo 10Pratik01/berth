@@ -314,14 +314,14 @@ struct HotkeyField: NSViewRepresentable {
             return true
         }
     }
-    func makeNSView(context: Context) -> Field {
+    func makeNSView(context _: Context) -> Field {
         let field = Field(title: "", target: nil, action: #selector(Field.begin))
         field.target = field
         field.bezelStyle = .rounded
         field.toolTip = "Click, then press the keys. Delete clears it, Escape cancels."
         return field
     }
-    func updateNSView(_ field: Field, context: Context) { field.changed = { hotkey = $0 }; field.current = hotkey }
+    func updateNSView(_ field: Field, context _: Context) { field.changed = { hotkey = $0 }; field.current = hotkey }
 }
 
 enum AppName {

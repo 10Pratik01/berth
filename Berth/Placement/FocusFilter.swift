@@ -26,7 +26,8 @@ struct DockFocusFilter: SetFocusFilterIntent {
 
     /// macOS also calls this with empty values when the Focus ends.
     func perform() async throws -> some IntentResult {
-        let show = Set(shown?.map(\.id) ?? []), hide = Set(hidden?.map(\.id) ?? [])
+        let show = Set(shown?.map(\.id) ?? [])
+        let hide = Set(hidden?.map(\.id) ?? [])
         await MainActor.run { DockController.shared?.applyFocus(show: show, hide: hide) }
         return .result()
     }

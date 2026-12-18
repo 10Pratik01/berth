@@ -56,7 +56,8 @@ final class LogicTests: XCTestCase {
     }
 
     func testIdenticalMonitors() {
-        let a = ScreenID(id: "A", name: "Dell", vendor: 1, model: 2, serial: 0), b = ScreenID(id: "B", name: "Dell", vendor: 1, model: 2, serial: 0)
+        let a = ScreenID(id: "A", name: "Dell", vendor: 1, model: 2, serial: 0)
+        let b = ScreenID(id: "B", name: "Dell", vendor: 1, model: 2, serial: 0)
         let old = ScreenID(id: "old", name: "Dell", vendor: 1, model: 2, serial: 0)
         XCTAssertEqual(b.match(in: [a, b]), b)
         XCTAssertEqual(old.match(in: [a]), a)

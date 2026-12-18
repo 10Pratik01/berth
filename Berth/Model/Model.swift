@@ -68,7 +68,12 @@ enum WidgetKind: String, Choice {
     }
 }
 
-struct RGBA: Codable, Hashable { var r = 0.0, g = 0.0, b = 0.0, a = 1.0 }
+struct RGBA: Codable, Hashable {
+    var r = 0.0
+    var g = 0.0
+    var b = 0.0
+    var a = 1.0
+}
 
 struct WidgetConfig: Codable, Equatable {
     /// Kept as text so a widget from a newer version survives a load and save.

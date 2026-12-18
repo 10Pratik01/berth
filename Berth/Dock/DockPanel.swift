@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Accepts the first click while another app is active.
 final class DockHostingView<Content: View>: NSHostingView<Content> {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
 }
 
 final class DockPanel: NSPanel {
@@ -23,7 +23,7 @@ final class DockPanel: NSPanel {
         contentView = host
     }
     override var canBecomeKey: Bool { true }
-    override func cancelOperation(_ sender: Any?) { Popup.shared.close() }
+    override func cancelOperation(_: Any?) { Popup.shared.close() }
 }
 
 /// Reports a view's natural size so its window can follow it.
@@ -45,19 +45,19 @@ struct Anchor: NSViewRepresentable {
     }
     final class HoverView: NSView {
         var hover: ((Bool) -> Void)?
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func hitTest(_: NSPoint) -> NSView? { nil }
         override func updateTrackingAreas() {
             trackingAreas.forEach(removeTrackingArea)
             addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
             super.updateTrackingAreas()
         }
-        override func mouseEntered(with event: NSEvent) { hover?(true) }
-        override func mouseExited(with event: NSEvent) { hover?(false) }
+        override func mouseEntered(with _: NSEvent) { hover?(true) }
+        override func mouseExited(with _: NSEvent) { hover?(false) }
     }
     let box: Box
     var hover: ((Bool) -> Void)?
-    func makeNSView(context: Context) -> HoverView { HoverView() }
-    func updateNSView(_ view: HoverView, context: Context) { box.view = view; view.hover = hover }
+    func makeNSView(context _: Context) -> HoverView { HoverView() }
+    func updateNSView(_ view: HoverView, context _: Context) { box.view = view; view.hover = hover }
 }
 
 /// Drags the whole dock.
@@ -66,21 +66,21 @@ struct DragHandle: NSViewRepresentable {
     final class HandleView: NSView {
         var dockID = UUID()
         private var offset = CGPoint.zero
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
         override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
-        override func mouseDown(with event: NSEvent) {
+        override func mouseDown(with _: NSEvent) {
             guard let window else { return }
             offset = CGPoint(x: NSEvent.mouseLocation.x - window.frame.minX, y: NSEvent.mouseLocation.y - window.frame.minY)
             DockController.shared.beginDrag(dockID)
         }
-        override func mouseDragged(with event: NSEvent) {
+        override func mouseDragged(with _: NSEvent) {
             let mouse = NSEvent.mouseLocation
             DockController.shared.drag(dockID, to: CGPoint(x: mouse.x - offset.x, y: mouse.y - offset.y))
         }
-        override func mouseUp(with event: NSEvent) { DockController.shared.endDrag(dockID) }
+        override func mouseUp(with _: NSEvent) { DockController.shared.endDrag(dockID) }
     }
-    func makeNSView(context: Context) -> HandleView { HandleView() }
-    func updateNSView(_ view: HandleView, context: Context) { view.dockID = dockID }
+    func makeNSView(context _: Context) -> HandleView { HandleView() }
+    func updateNSView(_ view: HandleView, context _: Context) { view.dockID = dockID }
 }
 
 /// The single floating panel used for previews, folder stacks, the shelf and the trash.

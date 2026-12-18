@@ -33,11 +33,11 @@ struct ItemDrop: DropDelegate {
     let dock: Dock
     let item: DockItem
 
-    func dropEntered(info: DropInfo) {
+    func dropEntered(info _: DropInfo) {
         guard let dragged = controller.draggedItem, dragged != item.id, dock.items.contains(where: { $0.id == dragged }) else { return }
         withAnimation(.snappy) { controller.update(dock.id) { $0.move(dragged, onto: item.id) } }
     }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: controller.draggedItem == nil ? .copy : .move) }
+    func dropUpdated(info _: DropInfo) -> DropProposal? { DropProposal(operation: controller.draggedItem == nil ? .copy : .move) }
     func performDrop(info: DropInfo) -> Bool {
         if let dragged = controller.draggedItem {
             controller.draggedItem = nil

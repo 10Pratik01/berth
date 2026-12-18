@@ -5,8 +5,8 @@ import SwiftUI
 class VisibleOnlyView: NSView {
     private(set) var isSeen = false
     override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
-    required init?(coder: NSCoder) { fatalError("not used") }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    required init?(coder _: NSCoder) { fatalError("not used") }
+    override func hitTest(_: NSPoint) -> NSView? { nil }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         NotificationCenter.default.removeObserver(self)
@@ -17,7 +17,9 @@ class VisibleOnlyView: NSView {
         let seen = window?.occlusionState.contains(.visible) ?? false
         if seen != isSeen { isSeen = seen; seenChanged() }
     }
-    func seenChanged() {}
+    func seenChanged() {
+        // Subclasses start or stop their animation here; a plain view has nothing to do.
+    }
 }
 
 /// Moves a pre-drawn cat. Each picture is drawn once and reused, which costs far less than redrawing through SwiftUI.
@@ -27,8 +29,8 @@ struct PetSprite: NSViewRepresentable {
     let playedAt: Date
     let still: Bool
 
-    func makeNSView(context: Context) -> PetView { PetView(frame: .zero) }
-    func updateNSView(_ view: PetView, context: Context) { view.sprite = self }
+    func makeNSView(context _: Context) -> PetView { PetView(frame: .zero) }
+    func updateNSView(_ view: PetView, context _: Context) { view.sprite = self }
 }
 
 final class PetView: VisibleOnlyView {
@@ -122,8 +124,8 @@ enum PetDrawing {
 /// Snow and fireworks, drawn 12 times a second. Core Animation particles look free to Berth but make macOS redraw at full refresh rate.
 struct EffectView: NSViewRepresentable {
     let effect: Effect
-    func makeNSView(context: Context) -> ParticleView { ParticleView(frame: .zero) }
-    func updateNSView(_ view: ParticleView, context: Context) { view.effect = effect }
+    func makeNSView(context _: Context) -> ParticleView { ParticleView(frame: .zero) }
+    func updateNSView(_ view: ParticleView, context _: Context) { view.effect = effect }
 }
 
 final class ParticleView: VisibleOnlyView {
@@ -141,7 +143,7 @@ final class ParticleView: VisibleOnlyView {
         timer = next
     }
 
-    override func draw(_ dirtyRect: NSRect) {
+    override func draw(_: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let time = Date().timeIntervalSinceReferenceDate
         if effect == .snow { snow(context, time) } else if effect == .fireworks { fireworks(context, time) }

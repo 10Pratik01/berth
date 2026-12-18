@@ -52,7 +52,8 @@ struct AX {
     /// Top-left origin.
     var frame: CGRect? {
         get {
-            var origin = CGPoint.zero, size = CGSize.zero
+            var origin = CGPoint.zero
+            var size = CGSize.zero
             guard let p: AXValue = value(kAXPositionAttribute), let s: AXValue = value(kAXSizeAttribute),
                   AXValueGetValue(p, .cgPoint, &origin), AXValueGetValue(s, .cgSize, &size) else { return nil }
             return CGRect(origin: origin, size: size)

@@ -174,7 +174,8 @@ struct DockView: View {
     }
 
     private func collapseButton(_ dock: Dock, vertical: Bool) -> some View {
-        let name = vertical ? (dock.collapsed ? "chevron.down" : "chevron.up") : (dock.collapsed ? "chevron.right" : "chevron.left")
+        let name: String
+        if vertical { name = dock.collapsed ? "chevron.down" : "chevron.up" } else { name = dock.collapsed ? "chevron.right" : "chevron.left" }
         return Button { controller.update(dockID) { $0.collapsed.toggle() } } label: {
             Image(systemName: name).frame(width: vertical ? dock.iconSize : 16, height: vertical ? 16 : dock.iconSize).contentShape(Rectangle())
         }
