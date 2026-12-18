@@ -44,6 +44,20 @@ struct WidgetView: View {
         case .pet: PetWidget(config: config, size: size) { controller.updateWidget(item.id, in: dock.id) { $0.playedAt = Date() } }
         case .liveDock: apps(liveApps, empty: config.liveMode == .wholeDock && !Permission.accessibility ? "Needs Accessibility" : "No apps")
         case .spaceApps: apps(live.spaceApps.filter { config.includeMinimized || !$0.dimmed }, empty: "No windows")
+        case .appGroup:
+            let title = item.customName.isEmpty ? "App group" : item.customName
+            Button { if config.apps.isEmpty { Screens.item(item.id, in: dock.id) } else { AppGroupLauncher.open(config) } } label: {
+                VStack(spacing: 2) {
+                    AppGroupIcon(apps: config.apps, size: size)
+                    if item.showName { Text(title).font(.caption2).lineLimit(1).frame(maxWidth: size + 16) }
+                    Color.clear.frame(width: 4, height: 4)
+                }
+                .contentShape(Rectangle())
+            }
+            .help(config.apps.isEmpty ? "Choose the apps for this group" : "Open " + config.apps.map { $0.deletingPathExtension().lastPathComponent }.joined(separator: ", "))
+            .accessibilityLabel(title)
+        case .nowPlaying: NowPlayingWidget(size: size, vertical: dock.isVertical, allSources: config.allSources)
+        case .systemStats: StatsWidget(config: config, size: size)
         case nil: Image(systemName: "questionmark.square.dashed").frame(width: size, height: size).help("This widget needs a newer version of Berth")
         }
     }

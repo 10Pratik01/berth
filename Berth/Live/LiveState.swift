@@ -74,6 +74,8 @@ final class LiveState: ObservableObject {
         let wantsDock = trusted && (state.settings.badges || widgets.contains { $0.type == .liveDock })
         let wantsSpace = widgets.contains { $0.type == .spaceApps }
         let wantsTrash = widgets.contains { $0.type == .trash }
+        NowPlaying.shared.watch(widgets.contains { $0.type == .nowPlaying })
+        AudioSources.shared.watch(widgets.contains { $0.type == .nowPlaying && $0.allSources })
         poll(wantsDock || wantsSpace)
         watchTrash(wantsTrash)
         guard wantsDock || wantsSpace || wantsTrash else { return }

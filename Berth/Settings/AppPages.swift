@@ -322,6 +322,28 @@ struct WidgetSettings: View {
             case .spaceApps:
                 Toggle("Include minimized apps, dimmed", isOn: $config.includeMinimized)
                 ChoicePicker("Clicking a running app", $config.click)
+            case .appGroup:
+                ForEach(config.apps, id: \.self) { app in
+                    HStack {
+                        Image(nsImage: Icons.file(app)).resizable().frame(width: 20, height: 20)
+                        Text(app.deletingPathExtension().lastPathComponent)
+                        Spacer()
+                        Button { config.apps.removeAll { $0 == app } } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.plain).accessibilityLabel("Remove \(app.deletingPathExtension().lastPathComponent)")
+                    }
+                }
+                Button("Add Apps…") { config.apps += AppName.chooseURLs().filter { !config.apps.contains($0) } }
+                Toggle("Hide other apps when opening the group", isOn: $config.hideOthers)
+            case .nowPlaying:
+                Toggle("Show every app playing sound", isOn: $config.allSources)
+                Text("Adds browsers, video and other apps while they play sound. Song names are shown for Music and Spotify only; click another app to bring it forward.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("Shows what Music or Spotify is playing. Click to play or pause; right-click for the next or previous track. macOS asks once for permission to control the player.")
+                    .font(.caption).foregroundStyle(.secondary)
+            case .systemStats:
+                ChoicePicker("Show", $config.stat)
+                NumberSlider("Update every", $config.statSeconds, 1...30, unit: " s")
+                Text("Figures are read only while the widget is on screen.").font(.caption).foregroundStyle(.secondary)
             case nil: Text("This widget was made by a newer version of Berth. It is kept but can’t be shown.")
             }
         }

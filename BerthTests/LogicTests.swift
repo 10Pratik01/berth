@@ -115,4 +115,31 @@ final class LogicTests: XCTestCase {
         XCTAssertNil(frame(3, still: true).next)
         XCTAssertEqual(Pet.frame(at: start, playedAt: start.addingTimeInterval(-1), sad: true, still: false).pose.mood, .happy)
     }
+
+    func testAppGroupHidesOnlyAppsOutsideTheGroup() {
+        let running = [URL(filePath: "/Applications/Safari.app"), URL(filePath: "/Applications/Mail.app/"), URL(filePath: "/Applications/Notes.app")]
+        let others = AppGroup.others(running, group: [URL(filePath: "/Applications/Mail.app"), URL(filePath: "/Applications/Xcode.app")])
+        XCTAssertEqual(others.map(\.lastPathComponent), ["Safari.app", "Notes.app"])
+    }
+
+    func testTrackFromAnnouncementAndScript() {
+        let playing = Track(player: "p", info: ["Player State": "Playing", "Name": "Song", "Artist": "Band"])
+        XCTAssertEqual(playing, Track(player: "p", title: "Song", artist: "Band", playing: true))
+        XCTAssertEqual(Track(player: "p", info: ["Player State": "Paused", "Name": "Song"])?.playing, false)
+        XCTAssertNil(Track(player: "p", info: ["Player State": "Stopped", "Name": "Song"]))
+        XCTAssertNil(Track(player: "p", info: ["Player State": "Playing"]))
+        XCTAssertEqual(Track(player: "p", script: "playing\nSong\nBand"), playing)
+        XCTAssertEqual(Track(player: "p", script: "paused\nSong\n")?.artist, "")
+        XCTAssertNil(Track(player: "p", script: "stopped\n\n"))
+        XCTAssertNil(Track(player: "p", script: ""))
+    }
+
+    func testStatsArithmetic() {
+        XCTAssertEqual(Stats.delta(10, since: 4), 6)
+        XCTAssertEqual(Stats.delta(5, since: UInt32.max - 4), 10, "counters wrap after 4 GB")
+        XCTAssertEqual(Stats.percent(5, of: 0), 0)
+        XCTAssertEqual(Stats.percent(15, of: 10), 1)
+        XCTAssertEqual(Stats.speed(100), "0 KB/s")
+        XCTAssertTrue(Stats.speed(2 * 1024 * 1024).hasPrefix("2"))
+    }
 }

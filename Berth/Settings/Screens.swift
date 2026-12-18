@@ -323,14 +323,16 @@ enum AppName {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?.deletingPathExtension().lastPathComponent ?? bundleID
     }
     /// Bundle identifiers of the apps the person picks.
-    @MainActor static func choose() -> [String] {
+    @MainActor static func choose() -> [String] { chooseURLs().compactMap { Bundle(url: $0)?.bundleIdentifier } }
+
+    @MainActor static func chooseURLs() -> [URL] {
         let open = NSOpenPanel()
         open.directoryURL = URL(filePath: "/Applications")
         open.allowedContentTypes = [.application]
         open.allowsMultipleSelection = true
         NSApp.activate()
         guard open.runModal() == .OK else { return [] }
-        return open.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
+        return open.urls
     }
 }
 

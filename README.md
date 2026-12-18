@@ -43,6 +43,9 @@ Right-click a dock to add one.
 | Live macOS Dock | Mirrors your running apps or the whole macOS Dock. |
 | Apps in this Space | Only the apps with windows on the current desktop. |
 | Public IP, Stripe balance | Small text widgets that refresh on a timer. |
+| App group | Opens a set of apps with one click, and can hide everything else. Right-click to quit them all. |
+| Now playing | The song playing in Music or Spotify. Click to play or pause; right-click for next and previous. Optionally also shows every other app playing sound, such as your browser. |
+| System stats | Processor, memory, battery, network speed or free disk space, updated only while on screen. |
 | Virtual pet | A cat that walks, naps and wants feeding. |
 | Spacer, divider | Group your items. |
 
@@ -74,6 +77,7 @@ All of them are optional. Berth asks for each one only when you turn on a featur
 | Screen Recording | Pictures in window previews. Nothing is saved or sent anywhere. |
 | Full Disk Access | Listing and counting what's in the Trash |
 | Automation (Finder) | Emptying the Trash |
+| Automation (Music, Spotify) | Play, pause and skip from the Now playing widget |
 
 Berth only goes online for the Public IP widget (api.ipify.org), the Stripe widget (api.stripe.com, with a restricted read-only key kept in your Keychain) and when you download a custom icon.
 
@@ -125,4 +129,5 @@ GitHub then lists **Berth.zip** under the release, along with the source code as
 ## Known limits
 
 - Badges appear only for apps that are in the macOS Dock.
+- Now playing shows song names for Music and Spotify only. Browsers and other apps appear as "playing sound" without a title (macOS 14.2 or later).
 - macOS doesn't say which Space a minimised window is in, so minimised apps appear in every Space.

@@ -23,9 +23,10 @@ enum PreviewSort: String, Choice { case recent, title, position }
 enum FolderView: String, Choice { case finder, stack }
 enum ClockClick: String, Choice { case nothing, calendar }
 enum LiveMode: String, Choice { case runningApps, wholeDock }
+enum Stat: String, Choice { case processor, memory, battery, network, disk }
 
 enum WidgetKind: String, Choice {
-    case clock, spacer, divider, link, finder, trash, folderStack, shelf, publicIP, stripe, pet, liveDock, spaceApps
+    case clock, spacer, divider, link, finder, trash, folderStack, shelf, publicIP, stripe, pet, liveDock, spaceApps, appGroup, nowPlaying, systemStats
     var title: String {
         switch self {
         case .link: "Website"
@@ -34,6 +35,9 @@ enum WidgetKind: String, Choice {
         case .stripe: "Stripe balance"
         case .liveDock: "Live macOS Dock"
         case .spaceApps: "Apps in this Space"
+        case .appGroup: "App group"
+        case .nowPlaying: "Now playing"
+        case .systemStats: "System stats"
         default: label
         }
     }
@@ -52,6 +56,9 @@ enum WidgetKind: String, Choice {
         case .pet: "cat"
         case .liveDock: "dock.rectangle"
         case .spaceApps: "macwindow.on.rectangle"
+        case .appGroup: "square.grid.2x2"
+        case .nowPlaying: "music.note"
+        case .systemStats: "gauge.with.dots.needle.50percent"
         }
     }
 }
@@ -97,6 +104,15 @@ struct WidgetConfig: Codable, Equatable {
     var excluded: [String] = []
     var click = ClickAction.focusOrMinimize
     var includeMinimized = true
+
+    var apps: [URL] = []
+    var hideOthers = false
+
+    /// Now playing: also show every other app making sound, such as browsers.
+    var allSources = false
+
+    var stat = Stat.processor
+    var statSeconds = 2.0
 
     init(kind: String) { self.kind = kind }
 }

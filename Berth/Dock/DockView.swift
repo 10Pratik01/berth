@@ -99,7 +99,7 @@ struct WidgetMenu: View {
     private func add(_ kind: WidgetKind) {
         let item = DockItem(widget: WidgetConfig(kind: kind.rawValue))
         controller.update(dockID) { $0.items.append(item) }
-        if [.link, .folderStack, .stripe].contains(kind) { Screens.item(item.id, in: dockID) }
+        if [.link, .folderStack, .stripe, .appGroup].contains(kind) { Screens.item(item.id, in: dockID) }
         if [.liveDock, .spaceApps].contains(kind), !Permission.accessibility { Permission.askAccessibility() }
     }
 }

@@ -92,3 +92,47 @@ struct NativeDockPrefs {
         return true
     }
 }
+
+enum AppGroup {
+    /// Running apps to hide so only the group stays in view.
+    static func others(_ running: [URL], group: [URL]) -> [URL] {
+        let keep = Set(group.map(\.standardizedFileURL.path))
+        return running.filter { !keep.contains($0.standardizedFileURL.path) }
+    }
+}
+
+struct Track: Equatable {
+    var player: String
+    var title: String
+    var artist: String
+    var playing: Bool
+
+    /// From the notification Music or Spotify posts when playback changes; nil once it stops.
+    init?(player: String, info: [AnyHashable: Any]) {
+        let state = info["Player State"] as? String
+        guard state == "Playing" || state == "Paused", let title = info["Name"] as? String, !title.isEmpty else { return nil }
+        self.init(player: player, title: title, artist: info["Artist"] as? String ?? "", playing: state == "Playing")
+    }
+
+    /// From the script that asks a player what it is doing: state, title and artist on separate lines.
+    init?(player: String, script output: String) {
+        let lines = output.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard lines.count >= 3, ["playing", "paused"].contains(lines[0]), !lines[1].isEmpty else { return nil }
+        self.init(player: player, title: lines[1], artist: lines[2], playing: lines[0] == "playing")
+    }
+
+    init(player: String, title: String, artist: String, playing: Bool) {
+        self.player = player; self.title = title; self.artist = artist; self.playing = playing
+    }
+}
+
+enum Stats {
+    static func percent(_ part: Double, of whole: Double) -> Double { whole > 0 ? min(max(part / whole, 0), 1) : 0 }
+
+    /// Interface counters are 32-bit and wrap around after 4 GB.
+    static func delta(_ now: UInt32, since before: UInt32) -> UInt64 { UInt64(now &- before) }
+
+    static func speed(_ bytesPerSecond: Double) -> String {
+        bytesPerSecond < 1024 ? "0 KB/s" : ByteCountFormatter.string(fromByteCount: Int64(bytesPerSecond), countStyle: .memory) + "/s"
+    }
+}

@@ -82,6 +82,17 @@ struct ItemMenu: View {
             Button("Empty Trash…") { TrashFiles.empty() }
             Divider()
         }
+        if let group = item.widget, group.type == .appGroup, !group.apps.isEmpty {
+            Button("Open All") { AppGroupLauncher.open(group) }
+            Button("Quit All") { AppGroupLauncher.quit(group) }
+            Divider()
+        }
+        if item.widget?.type == .nowPlaying {
+            Button("Play or Pause") { NowPlaying.shared.send("playpause") }
+            Button("Next Track") { NowPlaying.shared.send("next track") }
+            Button("Previous Track") { NowPlaying.shared.send("previous track") }
+            Divider()
+        }
         if item.widget?.type == .pet {
             Button("Feed") { controller.updateWidget(item.id, in: dock.id) { $0.fedAt = Date() } }
             Button("Play") { controller.updateWidget(item.id, in: dock.id) { $0.playedAt = Date() } }
