@@ -18,43 +18,68 @@
 
 ## Features
 
+### Docks
 - **As many docks as you like.** Fix each one to an edge or float it anywhere. Horizontal or vertical, with its own size, spacing, colour, blur, border and opacity.
-- **Magnification.** Icons grow under the pointer like the macOS Dock, with an adjustable size.
+- **Magnification.** Icons grow under the pointer like the macOS Dock, easing in and out smoothly. Turn it on in a dock's **Look › Magnification** and choose how large icons grow (1.2× to 2.5×).
 - **Always fits.** A dock with more items than fit on its screen shrinks its icons, and grows them back when there's room.
 - **Every screen.** Pick the display for each dock. Berth recognises your monitors when they are plugged back in, even two of the same model.
 - **Hiding.** Auto-hide at the screen edge, collapse, hide in full screen, or show a dock with a global keyboard shortcut.
-- **Live app info.** Running-app dots, notification badges and window previews with close, minimise and zoom buttons.
-- **Focus filters.** Show or hide docks when a Focus mode turns on.
-- **Profiles.** Save which docks are showing as "Work", "Home" or "Presenting", and switch from the menu bar or with a shortcut.
+
+### The right dock at the right time
+- **Profiles.** Save which docks are showing as "Work", "Home" or "Presenting", and switch from the menu bar or with a shortcut (**Manage Docks › Profiles**).
 - **Docks for each desktop.** Limit a dock to chosen desktops (Spaces), such as a coding dock on desktop 2 only.
 - **Per-app docks.** A dock can appear only while chosen apps are in front, like a design dock for Figma.
+- **Focus filters.** Show or hide docks when a Focus mode turns on.
+
+The last three are in each dock's **Behavior › Show only on** settings.
+
+### Working with apps
+- **Live app info.** Running-app dots, notification badges and window previews with close, minimise and zoom buttons.
 - **Keep windows clear.** Optionally nudge large windows so they don't sit under a fixed dock, and hide the macOS Dock (your own Dock settings come back when you turn it off or quit).
-- **Light on your Mac.** Berth waits for macOS to report changes instead of checking constantly. It uses close to 0% CPU when you're not interacting with it.
 
-### Widgets
+### Light on your Mac
+Berth waits for macOS to report changes instead of checking constantly, and stops all work for docks you can't see. It uses close to 0% CPU when you're not interacting with it.
 
-Right-click a dock to add one.
+| Setup | Idle CPU |
+|---|---|
+| Docks with apps, folders, clock, pet | 0.00–0.02% |
+| Magnification on, mouse moving elsewhere | 0.00% |
+| Camera & mic, clipboard history, weather | 0.00–0.02% each |
+| Five system-stats rings updating every 2 s | about 0.3% |
+
+## Widgets
+
+Right-click a dock › **Add Widget**. Right-click a widget › **Customize…** for its settings.
 
 | Widget | What it does |
 |---|---|
-| Clock | Time and date. Click to open Calendar if you like. |
+| Clock | Time and date in any time zone. Click to open Calendar if you like. |
 | Finder, Trash | Open them, see how many files are in the Trash, put files back or empty it. |
 | Folder stack | Browse a folder in a pop-up without opening Finder. |
 | File shelf | Park files for later, as references or copies. |
-| Website | A shortcut to any web address. |
+| Website | A shortcut to any web address, with the site's own icon if you like. |
+| App group | Opens a set of apps with one click, and can hide everything else. Right-click to quit them all. |
+| Now playing | The song playing in Music, Spotify or YouTube Music in a browser. Click to play or pause; right-click for next and previous. Can also show every other app playing sound. |
+| System stats | Processor, memory, battery, network speed or free disk space, read only while on screen. |
+| Camera & mic | Turns green while a camera is on and orange while apps record from a microphone, with their icons. |
+| Clipboard history | Your recent copies, text and files, with search. Click one to copy it again. |
+| Weather | Current conditions and a 4-day forecast for a city you choose. |
 | Live macOS Dock | Mirrors your running apps or the whole macOS Dock. |
 | Apps in this Space | Only the apps with windows on the current desktop. |
 | Public IP, Stripe balance | Small text widgets that refresh on a timer. |
-| App group | Opens a set of apps with one click, and can hide everything else. Right-click to quit them all. |
-| Now playing | The song playing in Music, Spotify or YouTube Music in a browser. Click to play or pause; right-click for next and previous. Optionally also shows every other app playing sound, such as your browser. |
-| System stats | Processor, memory, battery, network speed or free disk space, updated only while on screen. |
-| Camera & mic | Turns green while a camera is on and orange while apps record from a microphone, with their icons. |
-| Clipboard history | Your recent copies, text and files. Click one to copy it again. Kept in memory only; passwords are never kept. |
-| Weather | Current conditions and a 4-day forecast for a city you choose. |
 | Virtual pet | A cat that walks, naps and wants feeding. |
 | Spacer, divider | Group your items. |
 
 Docks can also have falling snow or fireworks.
+
+### YouTube Music
+
+Now playing finds YouTube Music in **Chrome, Brave, Edge, Vivaldi** and **Safari**. For the song, artist and working buttons, allow JavaScript from Apple Events once:
+
+- **Chrome, Brave, Edge, Vivaldi:** View › Developer › Allow JavaScript from Apple Events
+- **Safari:** Settings › Advanced › Show features for web developers, then Develop › Allow JavaScript from Apple Events
+
+Without it, Berth shows the tab's title and uses the media keys, which need Accessibility. The tab is checked every 5 seconds, and only while the browser is playing sound.
 
 ## Screenshots
 
@@ -70,21 +95,29 @@ Docks can also have falling snow or fireworks.
 2. Drag **Berth.app** into **Applications** and open it.
 3. If macOS says it can't check Berth for malicious software, go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway**. You only need to do this once.
 
-Berth is signed ad hoc and isn't notarised by Apple yet, which is why step 3 is needed.
+Berth is signed ad hoc and isn't notarised by Apple yet, which is why step 3 is needed. To update, quit Berth and replace it in **Applications**; your docks and settings carry over.
 
-## Permissions
+## Privacy and permissions
 
-All of them are optional. Berth asks for each one only when you turn on a feature that needs it.
+Every permission is optional. Berth asks for each one only when you turn on a feature that needs it.
 
 | Permission | Used for |
 |---|---|
-| Accessibility | Badges, window controls, the Live macOS Dock widget, keeping windows clear |
+| Accessibility | Badges, window controls, the Live macOS Dock widget, keeping windows clear, media keys |
 | Screen Recording | Pictures in window previews. Nothing is saved or sent anywhere. |
 | Full Disk Access | Listing and counting what's in the Trash |
 | Automation (Finder) | Emptying the Trash |
-| Automation (Music, Spotify, browsers) | Play, pause and skip from the Now playing widget, and reading YouTube Music tabs |
+| Automation (Music, Spotify, browsers) | Play, pause and skip in Now playing, and reading YouTube Music tabs |
 
-Berth only goes online for the Weather widget (open-meteo.com, which receives only your chosen city's coordinates), the Public IP widget (api.ipify.org), the Stripe widget (api.stripe.com, with a restricted read-only key kept in your Keychain) and when you download a custom icon.
+No camera, microphone or location permission is needed: the Camera & mic widget only reads whether they're in use, and Weather uses a city you type.
+
+**What leaves your Mac.** Berth only goes online for:
+- the Weather widget: [Open-Meteo](https://open-meteo.com), which receives only your chosen city's coordinates;
+- the Public IP widget: api.ipify.org;
+- the Stripe widget: api.stripe.com, with a restricted read-only key kept in your Keychain;
+- downloading a website's icon when you ask for it.
+
+**What stays.** Clipboard history is kept in memory only and is gone when Berth quits. Anything a password manager marks as private is never kept. Your docks and settings are stored in one file on your Mac (see below).
 
 ## Build from source
 
@@ -99,42 +132,71 @@ open Berth.xcodeproj            # then press Run
 Or from the terminal:
 
 ```sh
-xcodebuild -project Berth.xcodeproj -scheme Berth test   # run the tests
-scripts/release.sh 1.0.0                                 # build dist/Berth.app and dist/Berth.zip
+xcodebuild -project Berth.xcodeproj -scheme Berth test   # run the 30 tests
+scripts/release.sh 1.3.0                                 # test, then build dist/Berth.app and dist/Berth.zip
 ```
 
 The project is signed ad hoc, so macOS may ask for permissions again after each rebuild. Pick your own team under **Signing & Capabilities** to avoid that.
 
-Settings live in `~/Library/Application Support/Berth/state.json`, with a backup next to it. Set `BERTH_HOME` to use a different folder while testing.
+Settings live in `~/Library/Application Support/Berth/state.json`, with a backup next to it. A file that can't be read is set aside, never overwritten. Set `BERTH_HOME` to use a different folder while testing.
+
+### Configuration
+
+The web services are listed under `BerthServices` in `Info.plist`, so you can point them elsewhere (for example a self-hosted Open-Meteo) without changing code:
+
+| Key | Default |
+|---|---|
+| `Forecast` | `https://api.open-meteo.com/v1/forecast` |
+| `PlaceSearch` | `https://geocoding-api.open-meteo.com/v1/search` |
+| `PublicIP` | `https://api.ipify.org?format=json` |
+
+The Stripe address is deliberately not configurable, so a Stripe key can only ever be sent to Stripe.
 
 ### Project layout
 
 | Folder | Contents |
 |---|---|
-| `Berth/Model` | Saved data and logic with no interface. `BerthTests` covers this. |
-| `Berth/Dock` | Dock windows, icons, dragging and pop-ups. `DockController` owns the state. |
-| `Berth/Placement` | Screens, shortcuts, hiding the macOS Dock, Focus filters |
-| `Berth/Live` | Running apps, badges, window previews |
-| `Berth/Widgets` | The widgets and their animations |
+| `Berth/Model` | Saved data and logic with no interface: layout and magnification maths, profiles, parsing, the script safety rules. `BerthTests` covers this. |
+| `Berth/Dock` | Dock windows, icons, dragging, magnification and pop-ups. `DockController` owns the state. |
+| `Berth/Placement` | Shortcuts, hiding the macOS Dock, launch at login, Focus filters |
+| `Berth/Live` | Information from macOS: running apps, badges, window previews, now playing, sound and microphone use, camera, clipboard, system stats |
+| `Berth/Widgets` | The widgets, their pop-ups and animations |
 | `Berth/Settings` | The settings windows |
 | `docs` | The project website (GitHub Pages) and the images in this README |
 | `scripts` | `release.sh` builds a release |
+
+### Notes for contributors
+
+- **AppleScript.** Now playing talks to Music, Spotify and browsers with AppleScript. Scripts can only be built by `ScriptSource` (`Berth/Model/Scripts.swift`), from fixed text and an app on a fixed list, so nothing from a song title or web page can become code. A test checks that anything else is refused.
+- **Desktops.** macOS has no public way to tell which desktop is showing, so `Berth/Model/Spaces.swift` reads it from SkyLight, a private part of macOS that many dock and window apps use. If a macOS update removes it, desktop rules stop hiding docks and the settings say so; nothing else is affected.
+- **Performance.** New features should keep idle CPU near 0%: prefer notifications from macOS to timers, and stop work while a dock is hidden.
 
 ## Releasing
 
 Pushing a version tag builds, tests and publishes a release automatically (`.github/workflows/release.yml`):
 
 ```sh
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.3.0
+git push origin v1.3.0
 ```
 
-GitHub then lists **Berth.zip** under the release, along with the source code as `.zip` and `.tar.gz`. To publish from your own Mac instead, run `scripts/release.sh 1.0.0 --publish` (needs the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`).
+GitHub then lists **Berth.zip** under the release, along with the source code as `.zip` and `.tar.gz`. To publish from your own Mac instead, run `scripts/release.sh 1.3.0 --publish` (needs the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`).
+
+## Version history
+
+| Version | Highlights |
+|---|---|
+| 1.3.0 | Camera & mic, clipboard history and weather widgets |
+| 1.2.1 | Magnification, docks that always fit on screen, YouTube Music |
+| 1.2.0 | App groups, Now playing, system stats |
+| 1.1.0 | Profiles, docks for each desktop, per-app docks |
+| 1.0.0 | First release |
 
 ## Known limits
 
 - Badges appear only for apps that are in the macOS Dock.
-- macOS says when a camera is in use but not which app is using it.
+- macOS says when a camera is in use but not which app is using it. The microphone shows apps on macOS 14.2 or later.
 - Clipboard history keeps text and files, not images.
-- Now playing shows song names for Music, Spotify and YouTube Music only. Browsers and other apps appear as "playing sound" without a title (macOS 14.2 or later).
+- Now playing shows song names for Music, Spotify and YouTube Music only. Other apps appear as "playing sound" without a title (macOS 14.2 or later).
 - macOS doesn't say which Space a minimised window is in, so minimised apps appear in every Space.
+- While icons are magnified, clicks just above them go to the dock rather than the window behind.
