@@ -56,7 +56,7 @@ struct AppExclusions: View {
             }
             Button("Add App…") {
                 let open = NSOpenPanel()
-                open.directoryURL = URL(filePath: "/Applications")
+                open.directoryURL = Places.applications
                 open.allowedContentTypes = [.application]
                 open.allowsMultipleSelection = true
                 if open.runModal() == .OK { paths += open.urls.map(\.path).filter { !paths.contains($0) } }
@@ -388,9 +388,18 @@ struct WidgetSettings: View {
         catch { controller.report(error) }
     }
 
+    /// The site's home address, without the page path or query.
+    private static func siteRoot(_ site: URL) -> URL? {
+        var parts = URLComponents()
+        parts.scheme = site.scheme
+        parts.host = site.host()
+        parts.port = site.port
+        return parts.url
+    }
+
     private func fetchIcon() {
         guard let site = Link.url(config.link), let dock = controller.state.docks.first(where: { $0.items.contains { $0.id == itemID } })?.id,
-              let root = URL(string: "/", relativeTo: site)?.absoluteURL else { return }
+              let root = Self.siteRoot(site) else { return }
         Task {
             // Most sites have one of these; the first is larger.
             for name in ["apple-touch-icon.png", "favicon.ico"] {
@@ -456,7 +465,8 @@ struct PlacePicker: View {
     private func find() async {
         problem = nil
         do {
-            let (data, _) = try await URLSession(configuration: .ephemeral).data(from: Weather.searchURL(search.trimmingCharacters(in: .whitespaces)))
+            guard let base = Services.url("PlaceSearch") else { throw URLError(.badURL) }
+            let (data, _) = try await URLSession(configuration: .ephemeral).data(from: Weather.searchURL(base: base, name: search.trimmingCharacters(in: .whitespaces)))
             results = try JSONDecoder().decode(Weather.Places.self, from: data).results ?? []
             if results.isEmpty { problem = "No city found with that name." }
         } catch { problem = "Couldn’t search. Check your internet connection." }

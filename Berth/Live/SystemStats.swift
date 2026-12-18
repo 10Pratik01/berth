@@ -111,7 +111,8 @@ final class SystemStats: ObservableObject {
         defer { lastBytes = now; lastNetwork = date }
         guard let last = lastNetwork else { return nil }
         let seconds = max(date.timeIntervalSince(last), 0.5)
-        var down: UInt64 = 0, up: UInt64 = 0
+        var down: UInt64 = 0
+        var up: UInt64 = 0
         for (name, bytes) in now {
             guard let before = lastBytes[name] else { continue }
             down += Stats.delta(bytes.in, since: before.in)
@@ -122,7 +123,7 @@ final class SystemStats: ObservableObject {
     }
 
     private func disk() -> Reading? {
-        guard let values = try? URL(filePath: "/").resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]),
+        guard let values = try? URL(filePath: NSOpenStepRootDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]),
               let free = values.volumeAvailableCapacityForImportantUsage, let total = values.volumeTotalCapacity else { return nil }
         // Whole gigabytes, counted the way Finder does.
         let text = "\(Int((Double(free) / 1_000_000_000).rounded())) GB"
@@ -140,8 +141,8 @@ final class StatWatcherView: VisibleOnlyView {
 struct StatWatcher: NSViewRepresentable {
     let stat: Stat
     let seconds: Double
-    func makeNSView(context: Context) -> StatWatcherView { StatWatcherView(frame: .zero) }
-    func updateNSView(_ view: StatWatcherView, context: Context) {
+    func makeNSView(context _: Context) -> StatWatcherView { StatWatcherView(frame: .zero) }
+    func updateNSView(_ view: StatWatcherView, context _: Context) {
         guard view.stat != stat || view.seconds != seconds else { return }
         view.stat = stat
         view.seconds = seconds

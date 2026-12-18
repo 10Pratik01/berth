@@ -79,7 +79,7 @@ struct NowPlayingWidget: View {
         let track = now.track
         let player = NSWorkspace.shared.urlForApplication(withBundleIdentifier: track?.player ?? "com.apple.Music")
         Button {
-            if track == nil { if let player { Launcher.open(player) } } else { now.send("playpause") }
+            if track == nil { if let player { Launcher.open(player) } } else { now.send(.playPause) }
         } label: {
             HStack(spacing: size * 0.16) {
                 Group {
@@ -159,7 +159,8 @@ struct StatsWidget: View {
     /// A low battery is the worrying end; for everything else it is a high reading.
     private func color(_ value: Double) -> Color {
         let level = config.stat == .battery ? 1 - value : value
-        return level > 0.85 ? .red : level > 0.6 ? .orange : .green
+        if level > 0.85 { return .red }
+        return level > 0.6 ? .orange : .green
     }
 }
 
@@ -256,13 +257,16 @@ final class WeatherStore: ObservableObject {
     func load(_ config: WidgetConfig) async {
         let key = Self.key(config)
         do {
-            let (data, response) = try await URLSession(configuration: .ephemeral).data(from: Weather.forecastURL(latitude: config.latitude, longitude: config.longitude, fahrenheit: config.fahrenheit))
+            guard let base = Services.url("Forecast") else { throw URLError(.badURL) }
+            let url = Weather.forecastURL(base: base, latitude: config.latitude, longitude: config.longitude, fahrenheit: config.fahrenheit)
+            let (data, response) = try await URLSession(configuration: .ephemeral).data(from: url)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             forecasts[key] = try JSONDecoder().decode(Weather.Forecast.self, from: data)
             failed.remove(key)
-        } catch is CancellationError {
-        } catch let error as URLError where error.code == .cancelled {
-        } catch { failed.insert(key) }
+        } catch {
+            // A load cut short because the widget went away is not a failure.
+            if !error.isCancellation { failed.insert(key) }
+        }
     }
 }
 

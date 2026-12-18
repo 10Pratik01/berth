@@ -12,9 +12,10 @@ enum Spaces {
     private typealias Connection = @convention(c) () -> Int32
     private typealias Copy = @convention(c) (Int32) -> Unmanaged<CFArray>?
     private static let functions: (Connection, Copy)? = {
-        guard let handle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
-              let connection = dlsym(handle, "SLSMainConnectionID"),
-              let copy = dlsym(handle, "SLSCopyManagedDisplaySpaces") else { return nil }
+        // AppKit has already loaded SkyLight, so its functions are found without naming where it lives.
+        let loaded = UnsafeMutableRawPointer(bitPattern: -2)
+        guard let connection = dlsym(loaded, "SLSMainConnectionID"),
+              let copy = dlsym(loaded, "SLSCopyManagedDisplaySpaces") else { return nil }
         return (unsafeBitCast(connection, to: Connection.self), unsafeBitCast(copy, to: Copy.self))
     }()
 

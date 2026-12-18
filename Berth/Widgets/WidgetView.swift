@@ -24,7 +24,7 @@ struct WidgetView: View {
                 .contentShape(Rectangle()).accessibilityHidden(true)
         case .link: tile(linkTitle) { if let url = Link.url(config.link) { Launcher.open(url) } else { Screens.item(item.id, in: dock.id) } }
         case .finder:
-            tile("Finder", image: Icons.file(URL(filePath: "/System/Library/CoreServices/Finder.app"))) {
+            tile("Finder", image: NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.finder").map(Icons.file)) {
                 if !config.alwaysNewWindow, config.folders.isEmpty, let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first {
                     AppWindows.click(finder, action: controller.state.settings.click)
                 } else { Launcher.open(config.folders.first ?? .homeDirectory) }
@@ -134,7 +134,9 @@ struct ClockWidget: View {
 
     var body: some View {
         TimelineView(.periodic(from: Calendar.current.startOfDay(for: .now), by: config.showSeconds ? 1 : 60)) { timeline in
-            Button { if config.clockClick == .calendar { Launcher.open(URL(filePath: "/System/Applications/Calendar.app")) } } label: {
+            Button {
+                if config.clockClick == .calendar, let calendar = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") { Launcher.open(calendar) }
+            } label: {
                 VStack(spacing: 1) {
                     Text(text(timeline.date, time)).font(.system(size: size * 0.36, weight: .semibold, design: .rounded)).monospacedDigit()
                     if config.showDate { Text(text(timeline.date, config.dateFormat.isEmpty ? "EEE d MMM" : config.dateFormat)).font(.system(size: size * 0.2)) }
@@ -189,7 +191,8 @@ struct TextWidget: View {
             switch source {
             case .ip:
                 struct Reply: Decodable { var ip: String }
-                lines = [try JSONDecoder().decode(Reply.self, from: try await get(URLRequest(url: URL(string: "https://api.ipify.org?format=json")!))).ip]
+                guard let lookup = Services.url("PublicIP") else { throw URLError(.badURL) }
+                lines = [try JSONDecoder().decode(Reply.self, from: try await get(URLRequest(url: lookup))).ip]
             case .stripe:
                 guard let key = Keychain.read(itemID.uuidString) else { problem = "Add key"; return }
                 var request = URLRequest(url: URL(string: "https://api.stripe.com/v1/balance")!)
@@ -198,10 +201,12 @@ struct TextWidget: View {
                 lines = balance.available.map { Stripe.format($0) } + balance.pending.filter { $0.amount != 0 }.map { "+\(Stripe.format($0)) pending" }
             }
             problem = nil
-        } catch is CancellationError {
-        } catch let error as URLError where error.code == .cancelled {
-        } catch let error as URLError where error.code == .userAuthenticationRequired { problem = "Key rejected" }
-        catch { problem = "Unavailable" }
+        } catch let error as URLError where error.code == .userAuthenticationRequired {
+            problem = "Key rejected"
+        } catch {
+            // A load cut short because the widget went away is not a failure.
+            if !error.isCancellation { problem = "Unavailable" }
+        }
     }
 
     private func get(_ request: URLRequest) async throws -> Data {

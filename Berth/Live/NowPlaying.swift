@@ -6,7 +6,7 @@ import Combine
 @MainActor
 final class NowPlaying: ObservableObject {
     static let shared = NowPlaying()
-    static let players = ["com.apple.Music", "com.spotify.client"]
+    static let players = ScriptSource.players
     private static let notifications = ["com.apple.Music.playerInfo": "com.apple.Music", "com.spotify.client.PlaybackStateChanged": "com.spotify.client"]
 
     @Published private(set) var track: Track?
@@ -14,7 +14,7 @@ final class NowPlaying: ObservableObject {
     private var quitObserver: NSObjectProtocol?
     private var soundWatch: AnyCancellable?
     private var webTimer: Timer?
-    static let browsers = ["com.google.Chrome", "com.brave.Browser", "com.microsoft.edgemac", "com.vivaldi.Vivaldi", "com.apple.Safari"]
+    static let browsers = ScriptSource.browsers
 
     func watch(_ needed: Bool) {
         guard needed == observers.isEmpty else { return }
@@ -66,54 +66,30 @@ final class NowPlaying: ObservableObject {
     }
 
     private func readWeb(_ browser: String, sound: Bool) {
-        Script.run(Self.webScript(browser, js: Self.readJS, fallback: "\"title\" & linefeed & (TITLE)")) { output in
-            let shared = NowPlaying.shared
-            if let found = output.flatMap({ Track(browser: browser, output: $0, sound: sound) }) {
-                // A song playing in Music or Spotify is not replaced by a paused tab.
-                if let current = shared.track, Self.players.contains(current.player), current.playing, !found.playing { return }
-                if found != shared.track { shared.track = found }
-            } else if shared.track?.player == browser { shared.track = nil }
-        }
+        guard let script = ScriptSource.web(browser, js: ScriptSource.readJS, fallback: .title) else { return }
+        Script.run(script) { output in NowPlaying.shared.found(output, in: browser, sound: sound) }
     }
 
-    private static let readJS = "(function(){var s=navigator.mediaSession;var m=s&&s.metadata;return [s?s.playbackState:'',m?m.title:'',m?m.artist:''].join(String.fromCharCode(10))})()"
-
-    /// Finds the first YouTube Music tab and runs `js` in it; `fallback` is returned when the browser doesn't allow JavaScript.
-    private static func webScript(_ browser: String, js: String, fallback: String) -> String {
-        let safari = browser == "com.apple.Safari"
-        let run = safari ? "do JavaScript \"\(js)\" in t" : "execute t javascript \"\(js)\""
-        let title = safari ? "name of t" : "title of t"
-        return """
-        if application id "\(browser)" is running then
-            tell application id "\(browser)"
-                repeat with w in windows
-                    repeat with t in tabs of w
-                        if URL of t starts with "https://music.youtube.com" then
-                            try
-                                return "js" & linefeed & (\(run))
-                            on error
-                                return \(fallback.replacingOccurrences(of: "TITLE", with: title))
-                            end try
-                        end if
-                    end repeat
-                end repeat
-            end tell
-        end if
-        return ""
-        """
+    private func found(_ output: String?, in browser: String, sound: Bool) {
+        if let found = output.flatMap({ Track(browser: browser, output: $0, sound: sound) }) {
+            // A song playing in Music or Spotify is not replaced by a paused tab.
+            if let current = track, Self.players.contains(current.player), current.playing, !found.playing { return }
+            if found != track { track = found }
+        } else if track?.player == browser { track = nil }
     }
 
     /// YouTube Music's own buttons when JavaScript is allowed, otherwise the keyboard's media keys.
-    private func sendWeb(_ browser: String, _ command: String) {
-        let (selector, key): (String, Int32) = switch command {
-        case "next track": (".next-button", 17)
-        case "previous track": (".previous-button", 18)
-        default: ("#play-pause-button", 16)
-        }
-        let js = "document.querySelector('ytmusic-player-bar \(selector)').click()"
-        Script.run(Self.webScript(browser, js: js, fallback: "\"nojs\"")) { output in
-            if output == "nojs" { Self.mediaKey(key) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { MainActor.assumeIsolated { NowPlaying.shared.readWeb(browser, sound: true) } }
+    private func sendWeb(_ browser: String, _ command: PlayerCommand) {
+        guard let script = ScriptSource.web(browser, js: ScriptSource.clickJS(command), fallback: .marker) else { return }
+        Script.run(script) { output in NowPlaying.shared.sent(command, output: output, to: browser) }
+    }
+
+    private func sent(_ command: PlayerCommand, output: String?, to browser: String) {
+        if output == ScriptSource.noJavaScript { Self.mediaKey(command.mediaKey) }
+        // Read the tab again once the player has had a moment to change.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(0.8))
+            readWeb(browser, sound: true)
         }
     }
 
@@ -135,37 +111,37 @@ final class NowPlaying: ObservableObject {
     /// Music that started before Berth has sent no announcement yet, so ask the players that are open.
     private func ask() {
         for id in Self.players where NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { !$0.isTerminated }) {
-            // Checked again inside the script, because "tell" opens an app that has quit in the meantime.
-            Script.run("if application id \"\(id)\" is running then tell application id \"\(id)\" to return (player state as text) & linefeed & (name of current track) & linefeed & (artist of current track)") { output in
+            guard let script = ScriptSource.player(id, ScriptSource.nowPlaying) else { continue }
+            Script.run(script) { output in
                 guard let found = output.flatMap({ Track(player: id, script: $0) }) else { return }
                 if NowPlaying.shared.track == nil || found.playing { NowPlaying.shared.track = found }
             }
         }
     }
 
-    /// `playpause`, `next track` or `previous track`.
     /// Only to a player that is open, so a control never starts one.
-    func send(_ command: String) {
+    func send(_ command: PlayerCommand) {
         guard let id = track?.player else { return }
         guard Self.players.contains(id) else { return sendWeb(id, command) }
-        Script.run("if application id \"\(id)\" is running then tell application id \"\(id)\" to \(command)") { _ in }
+        if let script = ScriptSource.player(id, command.rawValue) { Script.run(script) }
     }
 }
 
 enum Script {
     private static let queue = DispatchQueue(label: "Berth.scripts", qos: .utility)
-    nonisolated(unsafe) private static var compiled: [String: NSAppleScript] = [:]
+    nonisolated(unsafe) private static var compiled: [ScriptSource: NSAppleScript] = [:]
 
     /// Runs AppleScript inside Berth, one script at a time on its own thread, so a slow app can't freeze the docks.
     /// Starting osascript for each check cost about 60 ms of processor time; this costs well under 1 ms.
-    static func run(_ source: String, done: @escaping @MainActor (String?) -> Void) {
+    static func run(_ source: ScriptSource, done: (@MainActor (String?) -> Void)? = nil) {
         queue.async {
-            let script = compiled[source] ?? NSAppleScript(source: source)
+            let script = compiled[source] ?? NSAppleScript(source: source.text)
             compiled[source] = script
             var error: NSDictionary?
             let result = script?.executeAndReturnError(&error)
             let output = error == nil ? result?.stringValue : nil
-            DispatchQueue.main.async { MainActor.assumeIsolated { done(output) } }
+            guard let done else { return }
+            Task { @MainActor in done(output) }
         }
     }
 }

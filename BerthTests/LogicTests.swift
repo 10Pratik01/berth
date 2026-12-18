@@ -117,8 +117,9 @@ final class LogicTests: XCTestCase {
     }
 
     func testAppGroupHidesOnlyAppsOutsideTheGroup() {
-        let running = [URL(filePath: "/Applications/Safari.app"), URL(filePath: "/Applications/Mail.app/"), URL(filePath: "/Applications/Notes.app")]
-        let others = AppGroup.others(running, group: [URL(filePath: "/Applications/Mail.app"), URL(filePath: "/Applications/Xcode.app")])
+        let apps = FileManager.default.temporaryDirectory
+        let running = [apps.appending(path: "Safari.app"), apps.appending(path: "Mail.app", directoryHint: .isDirectory), apps.appending(path: "Notes.app")]
+        let others = AppGroup.others(running, group: [apps.appending(path: "Mail.app", directoryHint: .notDirectory), apps.appending(path: "Xcode.app")])
         XCTAssertEqual(others.map(\.lastPathComponent), ["Safari.app", "Notes.app"])
     }
 
@@ -154,7 +155,8 @@ final class LogicTests: XCTestCase {
     }
 
     func testMagnificationPeaksUnderThePointerAndStaysPut() {
-        let centers = [-112.0, -56, 0, 56, 112], lengths = Array(repeating: 48.0, count: 5)
+        let centers = [-112.0, -56, 0, 56, 112]
+        let lengths = Array(repeating: 48.0, count: 5)
         let middle = Magnify.scales(centers: centers, lengths: lengths, pointer: 0, size: 48, top: 2)
         XCTAssertEqual(middle[2], 2, accuracy: 0.001)
         XCTAssertEqual(middle[1], middle[3], accuracy: 0.001, "symmetric")
@@ -183,7 +185,7 @@ final class LogicTests: XCTestCase {
         for text in ["a", "b", "a", "c"] { list = ClipHistory.adding(Clip(text: text), to: list, limit: 2) }
         XCTAssertEqual(list.map(\.text), ["c", "a"], "newest first, no duplicates, at most the limit")
         XCTAssertEqual(ClipHistory.adding(Clip(text: "  \n"), to: list, limit: 5), list, "blank copies are ignored")
-        XCTAssertEqual(ClipHistory.adding(Clip(files: [URL(filePath: "/x")]), to: [], limit: 5).count, 1)
+        XCTAssertEqual(ClipHistory.adding(Clip(files: [FileManager.default.temporaryDirectory.appending(path: "x")]), to: [], limit: 5).count, 1)
         XCTAssertFalse(ClipHistory.shouldKeep(types: ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"]))
         XCTAssertTrue(ClipHistory.shouldKeep(types: ["public.utf8-plain-text"]))
     }
@@ -198,9 +200,25 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(Weather.symbol(forecast.current.weather_code, day: false), "cloud.moon.fill")
         XCTAssertEqual(Weather.describe(forecast.daily.weather_code[1]), "Thunderstorm")
         XCTAssertEqual(Weather.describe(1000), "Unknown")
-        let url = Weather.forecastURL(latitude: 18.52, longitude: 73.86, fahrenheit: true).absoluteString
-        XCTAssertTrue(url.hasPrefix("https://api.open-meteo.com/") && url.contains("temperature_unit=fahrenheit") && url.contains("latitude=18.52"))
+        var server = URLComponents()
+        server.scheme = "https"
+        server.host = "weather.test"
+        let base = try XCTUnwrap(server.url)
+        let url = Weather.forecastURL(base: base, latitude: 18.52, longitude: 73.86, fahrenheit: true)
+        XCTAssertEqual(url.host(), "weather.test", "the configured service is used")
+        XCTAssertTrue(url.absoluteString.contains("temperature_unit=fahrenheit") && url.absoluteString.contains("latitude=18.52"))
         XCTAssertEqual(Weather.Place(name: "Pune", latitude: 0, longitude: 0, country: "India", admin1: "Maharashtra").label, "Pune, Maharashtra, India")
-        XCTAssertTrue(Weather.searchURL("São Paulo").absoluteString.contains("S%C3%A3o"))
+        XCTAssertTrue(Weather.searchURL(base: base, name: "São Paulo").absoluteString.contains("S%C3%A3o"))
+    }
+
+    func testScriptsOnlyTargetKnownAppsWithFixedCommands() {
+        XCTAssertNotNil(ScriptSource.player("com.spotify.client", PlayerCommand.next.rawValue))
+        XCTAssertNotNil(ScriptSource.player("com.apple.Music", ScriptSource.nowPlaying))
+        XCTAssertNil(ScriptSource.player("com.apple.Terminal", PlayerCommand.playPause.rawValue), "only known players")
+        XCTAssertNil(ScriptSource.player("com.spotify.client", "do shell script \"rm -rf ~\""), "only fixed commands")
+        XCTAssertNil(ScriptSource.player("com.spotify.client\" to quit\ntell application \"Finder", "playpause"), "an app id can't smuggle in code")
+        XCTAssertNotNil(ScriptSource.web("com.brave.Browser", js: ScriptSource.readJS, fallback: .title))
+        XCTAssertNil(ScriptSource.web("com.brave.Browser", js: "alert(document.cookie)", fallback: .title), "only fixed JavaScript")
+        XCTAssertNil(ScriptSource.web("com.example.evil", js: ScriptSource.readJS, fallback: .title), "only known browsers")
     }
 }

@@ -6,4 +6,9 @@
 <key>UTTypeDescription</key><string>Berth dock item</string>
 <key>UTTypeConformsTo</key><array><string>public.data</string></array>
 </dict></array>
+<key>BerthServices</key><dict>
+<key>Forecast</key><string>https://api.open-meteo.com/v1/forecast</string>
+<key>PlaceSearch</key><string>https://geocoding-api.open-meteo.com/v1/search</string>
+<key>PublicIP</key><string>https://api.ipify.org?format=json</string>
+</dict>
 </dict></plist>

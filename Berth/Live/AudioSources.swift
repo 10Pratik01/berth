@@ -67,26 +67,26 @@ final class AudioSources: ObservableObject {
         AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     }
     private func listen(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) {
-        var where_ = address(selector)
-        AudioObjectAddPropertyListenerBlock(object, &where_, .main, listener)
+        var property = address(selector)
+        AudioObjectAddPropertyListenerBlock(object, &property, .main, listener)
     }
     private func unlisten(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) {
-        var where_ = address(selector)
-        AudioObjectRemovePropertyListenerBlock(object, &where_, .main, listener)
+        var property = address(selector)
+        AudioObjectRemovePropertyListenerBlock(object, &property, .main, listener)
     }
 
     private static func read<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ empty: T) -> T {
-        var where_ = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var property = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var value = empty
         var size = UInt32(MemoryLayout<T>.size)
-        return AudioObjectGetPropertyData(object, &where_, 0, nil, &size, &value) == noErr ? value : empty
+        return AudioObjectGetPropertyData(object, &property, 0, nil, &size, &value) == noErr ? value : empty
     }
 
     private static func read(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ empty: [AudioObjectID]) -> [AudioObjectID] {
-        var where_ = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var property = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(object, &where_, 0, nil, &size) == noErr, size > 0 else { return empty }
+        guard AudioObjectGetPropertyDataSize(object, &property, 0, nil, &size) == noErr, size > 0 else { return empty }
         var list = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-        return AudioObjectGetPropertyData(object, &where_, 0, nil, &size, &list) == noErr ? list : empty
+        return AudioObjectGetPropertyData(object, &property, 0, nil, &size, &list) == noErr ? list : empty
     }
 }

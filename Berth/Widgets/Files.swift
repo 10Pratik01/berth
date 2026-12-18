@@ -3,6 +3,8 @@ import Security
 import SwiftUI
 
 enum Places {
+    static var applications: URL { FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first ?? .applicationDirectory }
+
     static var support: URL {
         // Lets a test run use its own folder instead of the real settings.
         if let path = ProcessInfo.processInfo.environment["BERTH_HOME"] { return URL(filePath: path) }
@@ -108,7 +110,9 @@ enum Shelf {
 
     /// Only touches Berth's own copies, and puts those in the Trash.
     static func discard(_ files: [URL]) {
-        for file in files where file.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/") {
+        // Whole folder names are compared, so a folder such as "Shelf2" never counts as inside "Shelf".
+        let own = folder.standardizedFileURL.pathComponents
+        for file in files where file.standardizedFileURL.pathComponents.count > own.count && file.standardizedFileURL.pathComponents.starts(with: own) {
             do {
                 try FileManager.default.trashItem(at: file, resultingItemURL: nil)
                 try FileManager.default.removeItem(at: file.deletingLastPathComponent())

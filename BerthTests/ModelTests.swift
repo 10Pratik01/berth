@@ -6,14 +6,15 @@ final class ModelTests: XCTestCase {
 
     override func setUp() { folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString) }
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }
+    private func item(_ name: String) -> URL { folder.appending(path: name) }
 
     func testAddSkipsDuplicatesAndMoveClamps() {
         var dock = Dock(name: "A")
-        XCTAssertTrue(dock.add(URL(filePath: "/a")))
-        XCTAssertFalse(dock.add(URL(filePath: "/a")))
-        dock.add(URL(filePath: "/b"))
+        XCTAssertTrue(dock.add(item("a")))
+        XCTAssertFalse(dock.add(item("a")))
+        dock.add(item("b"))
         dock.move(dock.items[0].id, by: 9)
-        XCTAssertEqual(dock.items.map(\.url?.path), ["/b", "/a"])
+        XCTAssertEqual(dock.items.map(\.url?.lastPathComponent), ["b", "a"])
     }
 
     func testRoundTrip() throws {
@@ -55,11 +56,11 @@ final class ModelTests: XCTestCase {
 
     func testMoveOnto() {
         var dock = Dock(name: "A")
-        ["/a", "/b", "/c"].forEach { dock.add(URL(filePath: $0)) }
+        ["a", "b", "c"].forEach { dock.add(item($0)) }
         dock.move(dock.items[0].id, onto: dock.items[2].id)
-        XCTAssertEqual(dock.items.map(\.url?.path), ["/b", "/c", "/a"])
+        XCTAssertEqual(dock.items.map(\.url?.lastPathComponent), ["b", "c", "a"])
         dock.move(dock.items[2].id, onto: dock.items[0].id)
-        XCTAssertEqual(dock.items.map(\.url?.path), ["/a", "/b", "/c"])
+        XCTAssertEqual(dock.items.map(\.url?.lastPathComponent), ["a", "b", "c"])
     }
 
     func testLinksAcceptOnlyWebAddresses() {
@@ -80,7 +81,6 @@ final class ModelTests: XCTestCase {
         XCTAssertTrue(state.isActive(state.profiles[0]))
         // A deleted dock left in a profile does not make it look inactive.
         state.docks.remove(at: 2)
-        state.profiles[0].shown = state.profiles[0].shown
         XCTAssertTrue(state.isActive(state.profiles[0]))
         try file.save(state)
         XCTAssertEqual(try file.load().profiles.first?.id, work)

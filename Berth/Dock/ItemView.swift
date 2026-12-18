@@ -88,9 +88,9 @@ struct ItemMenu: View {
             Divider()
         }
         if item.widget?.type == .nowPlaying {
-            Button("Play or Pause") { NowPlaying.shared.send("playpause") }
-            Button("Next Track") { NowPlaying.shared.send("next track") }
-            Button("Previous Track") { NowPlaying.shared.send("previous track") }
+            Button("Play or Pause") { NowPlaying.shared.send(.playPause) }
+            Button("Next Track") { NowPlaying.shared.send(.next) }
+            Button("Previous Track") { NowPlaying.shared.send(.previous) }
             Divider()
         }
         if item.widget?.type == .pet {

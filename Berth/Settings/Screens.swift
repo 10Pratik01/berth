@@ -333,7 +333,7 @@ enum AppName {
 
     @MainActor static func chooseURLs() -> [URL] {
         let open = NSOpenPanel()
-        open.directoryURL = URL(filePath: "/Applications")
+        open.directoryURL = Places.applications
         open.allowedContentTypes = [.application]
         open.allowsMultipleSelection = true
         NSApp.activate()
@@ -348,15 +348,16 @@ struct ProfileSettings: View {
     var body: some View {
         Form {
             Section {
-                ForEach($controller.state.profiles) { $profile in
+                ForEach($controller.state.profiles) { binding in
+                    let profile = binding.wrappedValue
                     HStack {
-                        TextField("Name", text: $profile.name).labelsHidden()
-                        HotkeyField(hotkey: $profile.hotkey).frame(width: 150)
+                        TextField("Name", text: binding.name).labelsHidden()
+                        HotkeyField(hotkey: binding.hotkey).frame(width: 150)
                         Image(systemName: "checkmark").foregroundStyle(.green).frame(width: 16)
                             .opacity(controller.state.isActive(profile) ? 1 : 0)
                             .accessibilityHidden(!controller.state.isActive(profile)).accessibilityLabel("Active")
                         Button("Apply") { controller.applyProfile(profile.id) }
-                        Button("Update") { profile.shown = controller.state.docks.filter(\.visible).map(\.id) }
+                        Button("Update") { binding.wrappedValue.shown = controller.state.docks.filter(\.visible).map(\.id) }
                             .help("Use the docks showing now")
                         Button { controller.state.profiles.removeAll { $0.id == profile.id } } label: { Image(systemName: "trash") }
                             .buttonStyle(.borderless).accessibilityLabel("Delete \(profile.name)")

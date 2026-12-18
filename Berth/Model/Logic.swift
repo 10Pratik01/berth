@@ -204,8 +204,8 @@ enum Weather {
     }
     struct Places: Decodable { var results: [Place]? }
 
-    static func forecastURL(latitude: Double, longitude: Double, fahrenheit: Bool) -> URL {
-        var parts = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
+    static func forecastURL(base: URL, latitude: Double, longitude: Double, fahrenheit: Bool) -> URL {
+        var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) ?? URLComponents()
         parts.queryItems = [
             .init(name: "latitude", value: String(latitude)), .init(name: "longitude", value: String(longitude)),
             .init(name: "current", value: "temperature_2m,weather_code,is_day"),
@@ -213,13 +213,13 @@ enum Weather {
             .init(name: "timezone", value: "auto"), .init(name: "forecast_days", value: "4"),
             .init(name: "temperature_unit", value: fahrenheit ? "fahrenheit" : "celsius"),
         ]
-        return parts.url!
+        return parts.url ?? base
     }
 
-    static func searchURL(_ name: String) -> URL {
-        var parts = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")!
+    static func searchURL(base: URL, name: String) -> URL {
+        var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) ?? URLComponents()
         parts.queryItems = [.init(name: "name", value: name), .init(name: "count", value: "6"), .init(name: "format", value: "json")]
-        return parts.url!
+        return parts.url ?? base
     }
 
     /// WMO weather interpretation codes, as Open-Meteo uses them.
@@ -253,4 +253,17 @@ enum Weather {
     }
 
     static func degrees(_ value: Double) -> String { "\(Int(value.rounded()))°" }
+}
+
+/// Web services Berth uses, listed under BerthServices in Info.plist so they can be changed, for example to a
+/// self-hosted Open-Meteo, without touching the code. The Stripe address is deliberately not here: keys only ever go to Stripe.
+enum Services {
+    static func url(_ name: String, in bundle: Bundle = .main) -> URL? {
+        (bundle.object(forInfoDictionaryKey: "BerthServices") as? [String: String])?[name].flatMap(URL.init(string:))
+    }
+}
+
+extension Error {
+    /// True for a load that was stopped on purpose, which is not worth reporting.
+    var isCancellation: Bool { self is CancellationError || (self as? URLError)?.code == .cancelled }
 }

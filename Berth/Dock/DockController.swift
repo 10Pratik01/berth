@@ -142,7 +142,7 @@ final class DockController: NSObject, ObservableObject {
 
     func chooseItems(for id: UUID) {
         let open = NSOpenPanel()
-        open.directoryURL = URL(filePath: "/Applications")
+        open.directoryURL = Places.applications
         open.canChooseDirectories = true
         open.allowsMultipleSelection = true
         open.treatsFilePackagesAsDirectories = false
@@ -225,7 +225,10 @@ final class DockController: NSObject, ObservableObject {
     func iconSize(_ dock: Dock) -> Double { dock.iconSize * (fit[dock.id] ?? 1) }
 
     /// The side magnified icons grow away from.
-    func growEdge(_ dock: Dock) -> Edge { dock.placement == .fixed ? dock.edge : dock.isVertical ? .left : .bottom }
+    func growEdge(_ dock: Dock) -> Edge {
+        if dock.placement == .fixed { return dock.edge }
+        return dock.isVertical ? .left : .bottom
+    }
 
     func reserve(_ dock: Dock) -> Reserve {
         guard dock.magnify else { return Reserve() }
@@ -239,7 +242,8 @@ final class DockController: NSObject, ObservableObject {
     func setMagnifying(_ id: UUID, _ on: Bool) {
         guard let dock = dock(id), let window = windows[id] else { return }
         let reserve = on ? self.reserve(dock) : Reserve()
-        let along = reserve.along - window.reserve.along, across = reserve.across - window.reserve.across
+        let along = reserve.along - window.reserve.along
+        let across = reserve.across - window.reserve.across
         window.size.width += dock.isVertical ? across : along
         window.size.height += dock.isVertical ? along : across
         window.reserve = reserve
@@ -257,7 +261,8 @@ final class DockController: NSObject, ObservableObject {
 
     private static func grow(_ frame: CGRect, by reserve: Reserve, edge: Edge, vertical: Bool, sign: Double) -> CGRect {
         var frame = frame
-        let along = reserve.along * sign, across = reserve.across * sign
+        let along = reserve.along * sign
+        let across = reserve.across * sign
         if vertical { frame.origin.y -= along / 2; frame.size.height += along } else { frame.origin.x -= along / 2; frame.size.width += along }
         switch edge {
         case .bottom: frame.size.height += across
