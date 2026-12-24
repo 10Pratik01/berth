@@ -11,10 +11,29 @@ extension RGBA {
     }
 }
 
-private struct ItemFrames: PreferenceKey {
-    static let defaultValue: [UUID: CGRect] = [:]
-    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) { value.merge(nextValue()) { $1 } }
+/// Where each magnifiable icon sits in the bar, keyed by its slot: an item's ID, or for widgets that show
+/// several apps, the item's ID with the app's path, so each of their apps magnifies on its own.
+struct ItemFrames: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
 }
+
+extension DockItem {
+    /// Widgets that lay out an icon per app, like the macOS Dock widget.
+    var showsApps: Bool { [.liveDock, .spaceApps].contains(widget?.type) }
+    func slot(_ path: String) -> String { id.uuidString + path }
+}
+
+/// Lets icons inside a widget magnify one by one with the rest of the dock.
+struct MagnifySlots {
+    let motion: Motion
+    let row: MagnifiedRow
+    let vertical: Bool
+    let anchor: UnitPoint
+    func effect(_ slot: String) -> Magnifying { Magnifying(motion: motion, index: row.ids.firstIndex(of: slot), row: row, vertical: vertical, anchor: anchor) }
+}
+
+extension EnvironmentValues { @Entry var magnifySlots: MagnifySlots? = nil }
 
 struct DockView: View {
     @EnvironmentObject var controller: DockController
@@ -26,11 +45,11 @@ struct DockView: View {
     /// so a pointer move redraws them alone instead of rebuilding the dock and every icon.
     @State private var motion = Motion()
     /// Item frames and bar size measured at rest, in the bar's own coordinates.
-    @State private var frames: [UUID: CGRect] = [:]
+    @State private var frames: [String: CGRect] = [:]
     @State private var barSize = CGSize.zero
     /// The newest measurements, kept even while magnifying, so a reset never leaves stale ones in use.
     /// A plain object, not view state: it changes on every magnified frame and must not cause redraws itself.
-    private final class Latest { var frames: [UUID: CGRect] = [:]; var bar = CGSize.zero }
+    private final class Latest { var frames: [String: CGRect] = [:]; var bar = CGSize.zero }
     @State private var latest = Latest()
 
     var body: some View {
@@ -49,12 +68,14 @@ struct DockView: View {
                     if dock.collapsible { collapseButton(dock, vertical: vertical).modifier(magnified(row, index: -1, edge, vertical)) }
                     if !collapsed {
                         ForEach(dock.items) { item in
-                            let index = row.ids.firstIndex(of: item.id)
+                            // A widget showing several apps doesn't magnify as one; each of its icons does.
+                            let apps = item.showsApps
                             ItemView(dock: dock, item: item)
-                                .background(GeometryReader { Color.clear.preference(key: ItemFrames.self, value: [item.id: $0.frame(in: .named("bar"))]) })
+                                .background(GeometryReader { Color.clear.preference(key: ItemFrames.self, value: apps ? [:] : [item.id.uuidString: $0.frame(in: .named("bar"))]) })
                                 // No zIndex: it is a layout input, so changing it per pointer move laid the dock out again.
                                 // Neighbours are pushed apart by exactly their growth, so icons don't overlap anyway.
-                                .modifier(magnified(row, index: index, edge, vertical))
+                                .modifier(magnified(row, index: apps ? nil : row.ids.firstIndex(of: item.id.uuidString), edge, vertical))
+                                .environment(\.magnifySlots, apps ? MagnifySlots(motion: motion, row: row, vertical: vertical, anchor: anchor(edge)) : nil)
                         }
                         if dock.items.isEmpty {
                             Button { controller.chooseItems(for: dockID) } label: {
@@ -110,7 +131,8 @@ struct DockView: View {
     /// The items at rest, while magnifying; empty otherwise, which leaves every item as it is.
     private func row(_ dock: Dock) -> MagnifiedRow {
         guard dock.magnify, magnifying else { return MagnifiedRow() }
-        let ids = dock.items.map(\.id).filter { frames[$0] != nil }
+        // In order along the dock, including each app of a widget that shows several.
+        let ids = frames.keys.sorted { dock.isVertical ? frames[$0]!.midY < frames[$1]!.midY : frames[$0]!.midX < frames[$1]!.midX }
         let half = (dock.isVertical ? barSize.height : barSize.width) / 2
         return MagnifiedRow(ids: ids,
                             centers: ids.map { id in Double(dock.isVertical ? frames[id]!.midY : frames[id]!.midX) - half },
@@ -278,7 +300,7 @@ struct MagnifiedBackground: View {
 
 /// Where a magnifying dock's items sit at rest, relative to the bar's centre along the dock.
 struct MagnifiedRow: Equatable {
-    var ids: [UUID] = []
+    var ids: [String] = []
     var centers: [Double] = []
     var lengths: [Double] = []
     var size = 0.0

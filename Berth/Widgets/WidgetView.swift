@@ -8,6 +8,7 @@ struct WidgetView: View {
     let item: DockItem
     let config: WidgetConfig
     @State private var anchor = Anchor.Box()
+    @Environment(\.magnifySlots) private var slots
 
     private var size: Double { dock.iconSize }
 
@@ -123,6 +124,8 @@ struct WidgetView: View {
                     Button("Customize Widget…") { Screens.item(item.id, in: dock.id) }
                     Button("Remove Widget") { controller.removeItem(item, from: dock.id) }
                 }
+                .background(GeometryReader { Color.clear.preference(key: ItemFrames.self, value: slots == nil ? [:] : [item.slot(app.url.path): $0.frame(in: .named("bar"))]) })
+                .modifier(SlotEffect(slots: slots, slot: item.slot(app.url.path)))
             }
         }
     }
@@ -251,5 +254,14 @@ struct PetWidget: View {
             Capsule().fill(.primary.opacity(0.15)).overlay(alignment: .leading) { Capsule().fill(color).frame(width: proxy.size.width * level) }
         }
         .frame(height: 4)
+    }
+}
+
+/// Magnifies one app of a widget, when the widget is in a magnifying dock.
+private struct SlotEffect: ViewModifier {
+    let slots: MagnifySlots?
+    let slot: String
+    func body(content: Content) -> some View {
+        if let slots { content.modifier(slots.effect(slot)) } else { content }
     }
 }
