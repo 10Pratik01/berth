@@ -111,6 +111,8 @@ struct DockView: View {
             .background { MagnifiedBackground(motion: motion, dock: dock, row: row, bar: dock.magnify ? barSize : .zero, edge: edge, vertical: vertical) }
             .onContinuousHover { phase in hover(phase, dock) }
             .onChange(of: magnifying) { _, on in
+                // Items added while magnifying, such as a file dropped on the dock, were measured meanwhile.
+                if !on { frames = latest.frames; barSize = latest.bar }
                 controller.magnifiers[dockID] = on ? { if let dock = controller.dock(dockID) { hover(.active(.zero), dock) } } : nil
             }
             .onDisappear { controller.magnifiers[dockID] = nil }

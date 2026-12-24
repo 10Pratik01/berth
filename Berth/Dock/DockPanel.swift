@@ -106,6 +106,9 @@ final class Popup {
     private var clicks: Any?
     private var timer: Timer?
     private var outsideSince: Date?
+    private var pressedAt: CGPoint?
+    /// Opened by a click (shelf, stack, trash) rather than by hovering: its dock stays shown until it closes.
+    private(set) var pinned = false
 
     var frame: CGRect? { panel?.frame }
 
@@ -129,7 +132,18 @@ final class Popup {
         self.panel = panel
         panel.setFrame(CGRect(origin: anchor.origin, size: CGSize(width: 10, height: 10)), display: true)
         panel.orderFrontRegardless()
-        clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in self?.close() }
+        pinned = hoverDelay == nil
+        // A press that turns into a drag (a file on its way to the shelf) keeps the popup open; only a plain click elsewhere closes it.
+        clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .rightMouseDown]) { [weak self] event in
+            guard let self else { return }
+            switch event.type {
+            case .leftMouseDown: pressedAt = NSEvent.mouseLocation
+            case .leftMouseUp:
+                if let at = pressedAt, hypot(NSEvent.mouseLocation.x - at.x, NSEvent.mouseLocation.y - at.y) < 5 { close() }
+                pressedAt = nil
+            default: close()
+            }
+        }
         if let hoverDelay {
             timer = .scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.checkHover(hoverDelay) }
@@ -144,6 +158,8 @@ final class Popup {
         dockID = nil
         timer?.invalidate()
         outsideSince = nil
+        pressedAt = nil
+        pinned = false
         if let clicks { NSEvent.removeMonitor(clicks) }
         clicks = nil
     }

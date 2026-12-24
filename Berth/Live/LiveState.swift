@@ -79,7 +79,7 @@ final class LiveState: ObservableObject {
         AudioSources.shared.watch(widgets.contains { $0.type == .nowPlaying || $0.type == .privacy })
         Camera.shared.watch(widgets.contains { $0.type == .privacy })
         let histories = widgets.filter { $0.type == .clipboard }
-        Clipboard.shared.watch(!histories.isEmpty, limit: Int(histories.map(\.historySize).max() ?? 20))
+        Clipboard.shared.watch(!histories.isEmpty, limit: Int(histories.map(\.historySize).max() ?? 20), screenshots: histories.contains(where: \.screenshots))
         poll(wantsDock || wantsSpace)
         watchTrash(wantsTrash)
         guard wantsDock || wantsSpace || wantsTrash else { return }

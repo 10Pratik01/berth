@@ -379,6 +379,7 @@ struct WidgetSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             case .clipboard:
                 NumberSlider("Remember", $config.historySize, 5...100, unit: " items")
+                Toggle("Put new screenshots on the clipboard", isOn: $config.screenshots)
                 Text("Kept in memory only and cleared when Berth quits. Passwords and other copies that apps mark as private are never kept.")
                     .font(.caption).foregroundStyle(.secondary)
             case .weather:

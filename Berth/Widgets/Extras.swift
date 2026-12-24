@@ -1,3 +1,5 @@
+import QuickLookThumbnailing
+import UniformTypeIdentifiers
 import AppKit
 import SwiftUI
 
@@ -220,8 +222,9 @@ struct ClipboardPopup: View {
                 List(shown, id: \.self) { clip in
                     Button { clipboard.copy(clip); Popup.shared.close() } label: { row(clip) }
                         .buttonStyle(.plain)
+                        .onDrag { clip.text.map { NSItemProvider(object: $0 as NSString) } ?? NSItemProvider(object: clip.files[0] as NSURL) }
                         .contextMenu { Button("Remove from History") { clipboard.remove(clip) } }
-                        .help("Click to copy")
+                        .help("Click to copy, or drag it out")
                 }
                 .frame(height: 280)
             }
@@ -235,13 +238,30 @@ struct ClipboardPopup: View {
                 Image(systemName: "text.alignleft").foregroundStyle(.secondary)
                 Text(text.trimmingCharacters(in: .whitespacesAndNewlines)).lineLimit(2)
             } else {
-                Image(nsImage: Icons.file(clip.files[0])).resizable().frame(width: 20, height: 20)
+                Thumbnail(url: clip.files[0])
                 Text(clip.files.count == 1 ? clip.files[0].lastPathComponent : "\(clip.files[0].lastPathComponent) and \(clip.files.count - 1) more").lineLimit(1)
             }
             Spacer()
         }
         .contentShape(Rectangle())
         .accessibilityLabel(clip.text ?? clip.files.map(\.lastPathComponent).joined(separator: ", "))
+    }
+}
+
+/// A picture's own preview, or the file's icon while that loads or for other files.
+private struct Thumbnail: View {
+    let url: URL
+    @State private var image: NSImage?
+    private var isPicture: Bool { UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true }
+
+    var body: some View {
+        Image(nsImage: image ?? Icons.file(url)).resizable().aspectRatio(contentMode: .fit)
+            .frame(width: isPicture ? 48 : 20, height: isPicture ? 32 : 20)
+            .task(id: url) {
+                guard isPicture else { return }
+                let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 96, height: 64), scale: 2, representationTypes: .thumbnail)
+                image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+            }
     }
 }
 

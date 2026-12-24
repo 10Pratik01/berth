@@ -513,7 +513,7 @@ final class DockController: NSObject, ObservableObject {
             let inside: Bool
             if !dock.autohide || window.revealed {
                 inside = frame.insetBy(dx: -8, dy: -8).contains(mouse)
-                    || (Popup.shared.dockID == dock.id && Popup.shared.frame?.insetBy(dx: -8, dy: -16).contains(mouse) == true)
+                    || (Popup.shared.dockID == dock.id && (Popup.shared.pinned || Popup.shared.frame?.insetBy(dx: -8, dy: -16).contains(mouse) == true))
                     || (dock.autohide && zone.contains(mouse))
             } else if dock.placement == .fixed {
                 inside = zone.contains(mouse)
@@ -710,3 +710,4 @@ final class FrontWindowWatcher {
         observer = created
     }
 }
+

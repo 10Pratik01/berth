@@ -130,6 +130,17 @@ enum Shelf {
                 controller.updateWidget(item.id, in: dock.id) { $0.files = [] }
             }
         }
+        // Copies cut off a shelf stay until now so they can still be pasted.
+        let kept = Set(controller.state.docks.flatMap(\.items).flatMap { $0.widget?.files ?? [] }.map { $0.deletingLastPathComponent().standardizedFileURL })
+        for place in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where !kept.contains(place.standardizedFileURL) {
+            try? FileManager.default.trashItem(at: place, resultingItemURL: nil)
+        }
+    }
+
+    /// Puts files on the clipboard, so Finder or any app can paste them.
+    static func copy(_ files: [URL]) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects(files as [NSURL])
     }
 }
 
@@ -192,7 +203,7 @@ struct FileTile: View {
             Text(url.lastPathComponent).font(.caption).lineLimit(2).multilineTextAlignment(.center).frame(width: 84, height: 30, alignment: .top)
         }
         .contentShape(Rectangle())
-        .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+        .onDrag { NSItemProvider(object: url as NSURL) }
         .help(url.lastPathComponent)
     }
 }
@@ -251,13 +262,15 @@ struct ShelfPopup: View {
     @ObservedObject var controller: DockController
     let itemID: UUID
     let dockID: UUID
-    private var files: [URL] { controller.dock(dockID)?.items.first { $0.id == itemID }?.widget?.files ?? [] }
+    // Files moved away elsewhere (pasted with Option, dragged out and moved) drop off the list.
+    private var files: [URL] { (controller.dock(dockID)?.items.first { $0.id == itemID }?.widget?.files ?? []).filter { FileManager.default.fileExists(atPath: $0.path) } }
 
     var body: some View {
         VStack(alignment: .leading) {
             HStack {
                 Text("Shelf").font(.headline)
                 Spacer()
+                Button("Copy All") { Shelf.copy(files) }.disabled(files.isEmpty)
                 Button("Clear") { remove(files) }.disabled(files.isEmpty)
             }
             if files.isEmpty { Text("Drop files here or on the shelf icon.").foregroundStyle(.secondary) }
@@ -266,6 +279,9 @@ struct ShelfPopup: View {
                     ForEach(files, id: \.self) { file in
                         Button { Launcher.open(file) } label: { FileTile(url: file) }.buttonStyle(.plain)
                             .contextMenu {
+                                Button("Copy") { Shelf.copy([file]) }
+                                Button("Cut") { Shelf.copy([file]); controller.updateWidget(itemID, in: dockID) { $0.files.removeAll { $0 == file } } }
+                                Divider()
                                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
                                 Button("Remove from Shelf") { remove([file]) }
                             }

@@ -101,7 +101,7 @@ struct WidgetConfig: Codable, Equatable {
     var showCount = true
 
     var files: [URL] = []
-    var copyFiles = false
+    var copyFiles = true
     var keepAfterQuit = true
 
     var refreshMinutes = 15.0
@@ -123,6 +123,8 @@ struct WidgetConfig: Codable, Equatable {
     var allSources = false
 
     var historySize = 20.0
+    /// Clipboard history: new screenshots go on the clipboard and into the history.
+    var screenshots = true
 
     var place = ""
     var latitude = 0.0
@@ -144,7 +146,8 @@ struct DockItem: Codable, Identifiable, Equatable {
     var showName = false
     var hideExtension = true
     var tint: RGBA?
-    var folderView = FolderView.finder
+    // Folders open as a stack of their files, like Downloads in the macOS Dock.
+    var folderView = FolderView.stack
 
     var title: String {
         if !customName.isEmpty { return customName }
