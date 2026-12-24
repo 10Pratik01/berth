@@ -33,9 +33,13 @@ struct StateFile {
         guard var root = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any] else { throw CocoaError(.fileReadCorruptFile) }
         root = try fill(root, from: SavedState())
         guard let version = root["version"] as? Int, version <= SavedState.currentVersion else { throw Failure.newerVersion }
+        // Before 1.4, keeping windows clear was one switch for every dock.
+        let keptClear = (root["settings"] as? [String: Any])?["reserveSpace"] as? Bool == true
         root["settings"] = try fill(root["settings"], from: AppSettings())
         guard let docks = root["docks"] as? [[String: Any]] else { throw CocoaError(.fileReadCorruptFile) }
         root["docks"] = try docks.map { saved -> [String: Any] in
+            var saved = saved
+            if keptClear, saved["windowsOverlap"] == nil { saved["windowsOverlap"] = false }
             var dock = try fill(saved, from: Dock(name: ""))
             guard let items = dock["items"] as? [[String: Any]] else { throw CocoaError(.fileReadCorruptFile) }
             dock["items"] = try items.map { saved -> [String: Any] in

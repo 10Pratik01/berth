@@ -47,6 +47,23 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(try file.load().docks[0].items[0].widget?.kind, "hologram")
     }
 
+    func testOldKeepClearSwitchTurnsOverlapOff() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let json = "{\"version\":1,\"settings\":{\"reserveSpace\":true},\"docks\":[{\"id\":\"\(UUID().uuidString)\",\"name\":\"Old\",\"items\":[]}]}"
+        try Data(json.utf8).write(to: file.url)
+        XCTAssertFalse(try file.load().docks[0].windowsOverlap)
+        XCTAssertTrue(Dock(name: "New").windowsOverlap)
+    }
+
+    func testDroppedFilePinsItsFolder() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = item("note.txt")
+        try Data().write(to: file)
+        XCTAssertEqual(Dock.pinned(file).standardizedFileURL, folder.standardizedFileURL)
+        XCTAssertEqual(Dock.pinned(folder), folder)
+        XCTAssertEqual(Dock.pinned(URL(string: "https://example.com")!).absoluteString, "https://example.com")
+    }
+
     func testNewerFileIsNotOverwritten() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("{\"version\":99}".utf8).write(to: file.url)

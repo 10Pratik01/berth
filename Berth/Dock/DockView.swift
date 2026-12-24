@@ -29,6 +29,10 @@ struct DockView: View {
     /// Item frames and bar size measured at rest, in the bar's own coordinates.
     @State private var frames: [UUID: CGRect] = [:]
     @State private var barSize = CGSize.zero
+    /// The newest measurements, kept even while magnifying, so a reset never leaves stale ones in use.
+    /// A plain object, not view state: it changes on every magnified frame and must not cause redraws itself.
+    private final class Latest { var frames: [UUID: CGRect] = [:]; var bar = CGSize.zero }
+    @State private var latest = Latest()
 
     var body: some View {
         if var dock = controller.dock(dockID) {
@@ -75,15 +79,18 @@ struct DockView: View {
             .contextMenu { dockMenu(dock) }
             .onDrop(of: [.dockItem, .fileURL, .url], isTargeted: nil) { providers in
                 if controller.draggedItem != nil { controller.draggedItem = nil; return true }
-                return Drop.load(providers) { urls in controller.update(dockID) { dock in urls.forEach { dock.add($0) } } }
+                return Drop.load(providers) { urls in controller.update(dockID) { dock in urls.map(Dock.pinned).forEach { dock.add($0) } } }
             }
             .coordinateSpace(name: "bar")
-            .onPreferenceChange(ItemFrames.self) { measured in MainActor.assumeIsolated { if pointer == nil { frames = measured } } }
+            .onPreferenceChange(ItemFrames.self) { measured in MainActor.assumeIsolated { latest.frames = measured; if pointer == nil { frames = measured } } }
             .background(GeometryReader { geometry in
-                Color.clear.onChange(of: geometry.size, initial: true) { _, size in if pointer == nil { barSize = size } }
+                Color.clear.onChange(of: geometry.size, initial: true) { _, size in latest.bar = size; if pointer == nil { barSize = size } }
             })
             .frame(width: magnifiedSize(dock).width, height: magnifiedSize(dock).height, alignment: magnifiedSize(dock).alignment)
             .onContinuousHover { phase in hover(phase, dock) }
+            // Sizes measured for the old edge are wrong for the new one, e.g. after dragging from the side to the bottom.
+            .onChange(of: controller.growEdge(dock)) { resetMagnification() }
+            .onChange(of: dock.isVertical) { resetMagnification() }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(dock.name)
         }
@@ -152,6 +159,16 @@ struct DockView: View {
         withAnimation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.85)) { strength = 1 }
     }
 
+    private func resetMagnification() {
+        frames = latest.frames
+        barSize = latest.bar
+        guard pointer != nil else { return }
+        leaving = false
+        pointer = nil
+        strength = 0
+        controller.setMagnifying(dockID, false)
+    }
+
     /// Icons shrink back first; the window returns to its normal size once they have.
     private func stop() {
         guard pointer != nil, !leaving else { return }
@@ -186,7 +203,7 @@ struct DockView: View {
         Button("Add Items…") { controller.chooseItems(for: dockID) }
         Menu("Add Widget") { WidgetMenu(dockID: dockID) }
         Divider()
-        Toggle("Hide Automatically", isOn: Binding(get: { dock.autohide }, set: { on in controller.update(dockID) { $0.autohide = on } }))
+        Button(dock.autohide ? "Turn Hiding Off" : "Turn Hiding On") { controller.update(dock.id) { $0.autohide.toggle() } }
         Toggle("Lock Position", isOn: Binding(get: { dock.locked }, set: { on in controller.update(dockID) { $0.locked = on } }))
         Button("Hide This Dock") { controller.update(dockID) { $0.visible = false } }
         Divider()

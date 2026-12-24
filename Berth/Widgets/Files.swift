@@ -81,8 +81,10 @@ enum Icons {
 
     static func download(_ text: String) async throws -> String {
         guard let url = Link.url(text) else { throw URLError(.badURL) }
-        let (data, response) = try await URLSession.shared.data(from: url)
+        // Ephemeral so nothing is cached on disk; an icon has no reason to be larger than a few megabytes.
+        let (data, response) = try await URLSession(configuration: .ephemeral).data(from: url)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        guard data.count <= 10_000_000 else { throw URLError(.dataLengthExceedsMaximum) }
         return try add(data, name: url.host() ?? "icon")
     }
 }

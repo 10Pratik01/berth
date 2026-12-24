@@ -44,6 +44,24 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(Geometry.flip(Geometry.flip(rect, primaryHeight: 900), primaryHeight: 900), rect)
     }
 
+    func testTuckedIsJustPastTheEdge() {
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let dock = CGRect(x: 300, y: 4, width: 400, height: 60)
+        XCTAssertEqual(Geometry.tucked(dock, edge: .bottom, screen: screen), CGRect(x: 300, y: -60, width: 400, height: 60))
+        XCTAssertEqual(Geometry.tucked(dock, edge: .top, screen: screen).minY, 800)
+        XCTAssertEqual(Geometry.tucked(dock, edge: .left, screen: screen).maxX, 0)
+        XCTAssertEqual(Geometry.tucked(dock, edge: .right, screen: screen).minX, 1000)
+    }
+
+    func testStripCoversTheWholeEdge() {
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let dock = CGRect(x: 300, y: 8, width: 400, height: 60)
+        XCTAssertEqual(Geometry.strip(dock, edge: .bottom, screen: screen), CGRect(x: 0, y: 0, width: 1000, height: 68))
+        // A window beside the dock, not over it, is still kept off the edge.
+        let window = CGRect(x: 0, y: 0, width: 250, height: 800)
+        XCTAssertEqual(Geometry.clear(window, of: Geometry.strip(dock, edge: .bottom, screen: screen), edge: .bottom)?.minY, 74)
+    }
+
     func testVisibility() {
         XCTAssertTrue(Visibility().isVisible)
         XCTAssertFalse(Visibility(autohide: true).isVisible)

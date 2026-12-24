@@ -6,7 +6,14 @@ final class DockController: NSObject, ObservableObject {
     static var shared: DockController!
 
     @Published var state: SavedState { didSet { if state != oldValue { stateChanged(from: oldValue) } } }
-    @Published private(set) var hovered: Set<UUID> = []
+    /// Not @Published: every dock and item view observes this controller, so announcing each reveal redrew them all.
+    /// Only a collapsed dock that expands on hover shows the difference, so only that change is announced.
+    private(set) var hovered: Set<UUID> = [] {
+        didSet {
+            let changed = hovered.symmetricDifference(oldValue)
+            if state.docks.contains(where: { changed.contains($0.id) && $0.collapsible && $0.collapsed && $0.expandOnHover }) { objectWillChange.send() }
+        }
+    }
     @Published private(set) var rejectedHotkeys: [String] = []
     @Published var draggedItem: UUID?
     /// Icon-size factor for docks that would not fit on their screen otherwise.
@@ -20,6 +27,11 @@ final class DockController: NSObject, ObservableObject {
         var size = CGSize.zero
         var revealed = false
         var shown = false
+        /// Where the window sits while showing; an auto-hidden dock is parked off screen.
+        var home = CGRect.zero
+        /// Counts slides, so a finished slide that has been overtaken by a newer one does nothing.
+        var slide = 0
+        var sliding = false
         var dragging = false
         var leftAt: Date?
         var reserve = Reserve()
@@ -171,7 +183,7 @@ final class DockController: NSObject, ObservableObject {
     private func stateChanged(from old: SavedState) {
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(save), object: nil)
         perform(#selector(save), with: nil, afterDelay: 0.3)
-        if old.docks != state.docks { _ = readContext(); syncWindows(); watchPointer(); LiveState.shared.refresh() }
+        if old.docks != state.docks { _ = readContext(); syncWindows(); watchPointer(); LiveState.shared.refresh(); followFrontWindow() }
         if old.settings != state.settings { LiveState.shared.refresh(); frontChanged() }
         if old.docks.map(\.hotkey) != state.docks.map(\.hotkey) || old.profiles.map(\.hotkey) != state.profiles.map(\.hotkey) { registerHotkeys() }
         if old.settings.hideNativeDock != state.settings.hideNativeDock { NativeDock.apply(hidden: state.settings.hideNativeDock) }
@@ -315,8 +327,16 @@ final class DockController: NSObject, ObservableObject {
         let base = CGSize(width: window.size.width - (dock.isVertical ? reserve.across : reserve.along),
                           height: window.size.height - (dock.isVertical ? reserve.along : reserve.across))
         if let area = screen?.visibleFrame { updateFit(dock, length: dock.isVertical ? base.height : base.width, area: area) }
-        if let target = target(dock, size: base).map({ Self.grow($0, by: reserve, edge: growEdge(dock), vertical: dock.isVertical, sign: 1) }), window.panel.frame != target {
-            window.panel.setFrame(target, display: true)
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        // A dock that hides automatically slides off its screen edge, like the macOS Dock, unless set to fade.
+        let slide = dock.autohide && dock.hideStyle == .slide && !reduceMotion && screen != nil
+        let target = target(dock, size: base).map { Self.grow($0, by: reserve, edge: growEdge(dock), vertical: dock.isVertical, sign: 1) }
+        if let target { window.home = target }
+        let tucked = target.flatMap { target in screen.map { Geometry.tucked(target, edge: hideEdge(dock, frame: target, screen: $0.frame), screen: $0.frame) } }
+        let place = slide && !visible ? tucked : target
+        // A slide in progress owns the window's frame until it ends.
+        if !window.sliding, visible == window.shown || !slide, let place, window.panel.frame != place {
+            window.panel.setFrame(place, display: true)
         }
         window.applied = reserve
         guard visible != window.shown else {
@@ -327,14 +347,76 @@ final class DockController: NSObject, ObservableObject {
         window.shown = visible
         if !visible, Popup.shared.dockID == id { Popup.shared.close() }
         window.panel.ignoresMouseEvents = !visible
+        if slide, let target, let tucked {
+            return self.slide(id, window, home: target, tucked: tucked, showing: visible)
+        }
         if visible { window.panel.orderFrontRegardless() }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
+            context.duration = reduceMotion ? 0 : 0.18
             window.panel.animator().alphaValue = visible ? 1 : 0
         } completionHandler: {
             // Ordered out so VoiceOver does not find invisible docks.
-            MainActor.assumeIsolated { if !window.shown { window.panel.orderOut(nil) } }
+            MainActor.assumeIsolated {
+                guard !window.shown else { return }
+                window.panel.orderOut(nil)
+                // Later shows may fade in rather than slide, so they need to start from transparent.
+                window.panel.alphaValue = 0
+            }
         }
+    }
+
+    /// Slides the dock's content with Core Animation inside a window that covers both its place and its parking spot.
+    /// Moving the window instead made SwiftUI lay out and redraw the dock on every frame; this lays it out twice.
+    private func slide(_ id: UUID, _ window: Window, home: CGRect, tucked: CGRect, showing: Bool) {
+        guard let host = window.panel.contentView else { return }
+        host.wantsLayer = true
+        guard let layer = host.layer else { return }
+        let cover = home.union(tucked)
+        // The content is pinned to the window's top-left corner, so each place is an offset from that corner.
+        func offset(_ frame: CGRect) -> CGPoint { CGPoint(x: frame.minX - cover.minX, y: frame.maxY - cover.maxY) }
+        let from = window.sliding ? (layer.presentation()?.value(forKeyPath: "transform.translation") as? NSValue).map { CGPoint(x: $0.sizeValue.width, y: $0.sizeValue.height) } ?? offset(showing ? tucked : home)
+                                  : offset(showing ? tucked : home)
+        let to = offset(showing ? home : tucked)
+        window.slide += 1
+        let number = window.slide
+        window.sliding = true
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        window.panel.setFrame(cover, display: false)
+        let animation = CABasicAnimation(keyPath: "transform.translation")
+        animation.fromValue = NSValue(size: CGSize(width: from.x, height: from.y))
+        animation.toValue = NSValue(size: CGSize(width: to.x, height: to.y))
+        animation.duration = 0.25
+        animation.timingFunction = CAMediaTimingFunction(name: showing ? .easeOut : .easeIn)
+        animation.fillMode = .forwards
+        animation.isRemovedOnCompletion = false
+        CATransaction.setCompletionBlock { [weak self] in
+            MainActor.assumeIsolated {
+                guard window.slide == number else { return }
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                window.sliding = false
+                if !window.shown {
+                    // Ordered out so VoiceOver does not find invisible docks; later fades start from transparent.
+                    window.panel.orderOut(nil)
+                    window.panel.alphaValue = 0
+                }
+                self?.layout(id)
+                layer.removeAnimation(forKey: "slide")
+                CATransaction.commit()
+            }
+        }
+        layer.add(animation, forKey: "slide")
+        if showing {
+            window.panel.alphaValue = 1
+            window.panel.orderFrontRegardless()
+        }
+        CATransaction.commit()
+    }
+
+    /// The edge an auto-hidden dock slides behind and is brought back from.
+    private func hideEdge(_ dock: Dock, frame: CGRect, screen: CGRect) -> Edge {
+        dock.placement == .fixed ? dock.edge : Geometry.nearestEdge(frame, in: screen).edge
     }
 
     // MARK: Dragging
@@ -390,16 +472,17 @@ final class DockController: NSObject, ObservableObject {
         let mouse = NSEvent.mouseLocation
         for dock in state.docks where dock.autohide || dock.expandOnHover {
             guard let window = windows[dock.id], let screen = screen(for: dock) else { continue }
-            let frame = window.panel.frame
+            let frame = window.home
+            let zone = Geometry.revealZone(frame, edge: hideEdge(dock, frame: frame, screen: screen.frame), screen: screen.frame)
             let inside: Bool
             if !dock.autohide || window.revealed {
                 inside = frame.insetBy(dx: -8, dy: -8).contains(mouse)
                     || (Popup.shared.dockID == dock.id && Popup.shared.frame?.insetBy(dx: -8, dy: -16).contains(mouse) == true)
-                    || (dock.placement == .fixed && Geometry.revealZone(frame, edge: dock.edge, screen: screen.frame).contains(mouse))
+                    || (dock.autohide && zone.contains(mouse))
             } else if dock.placement == .fixed {
-                inside = Geometry.revealZone(frame, edge: dock.edge, screen: screen.frame).contains(mouse)
+                inside = zone.contains(mouse)
             } else {
-                inside = frame.contains(mouse)
+                inside = frame.contains(mouse) || zone.contains(mouse)
             }
             if inside {
                 window.leftAt = nil
@@ -429,8 +512,14 @@ final class DockController: NSObject, ObservableObject {
         // The window is still animating when the event arrives, so look again once it has settled.
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(checkFullscreen), object: nil)
         perform(#selector(checkFullscreen), with: nil, afterDelay: 1)
-        frontWindow.follow(state.settings.reserveSpace ? NSWorkspace.shared.frontmostApplication : nil)
-        if state.settings.reserveSpace { scheduleKeepClear() }
+        followFrontWindow()
+    }
+
+    private var keepsWindowsClear: Bool { state.docks.contains(where: \.keepsWindowsClear) }
+
+    private func followFrontWindow() {
+        frontWindow.follow(keepsWindowsClear ? NSWorkspace.shared.frontmostApplication : nil)
+        if keepsWindowsClear { scheduleKeepClear() }
     }
 
     /// Reads the current desktops and front app for docks limited to them. Returns true when either changed.
@@ -513,7 +602,7 @@ final class DockController: NSObject, ObservableObject {
 
     /// shortcut: only the front window is adjusted; observe every app if background windows need it too.
     @objc private func keepClear() {
-        guard state.settings.reserveSpace, Permission.accessibility else { return }
+        guard keepsWindowsClear, Permission.accessibility else { return }
         guard NSEvent.pressedMouseButtons == 0 else { return scheduleKeepClear() }
         guard
               let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid(),
@@ -522,11 +611,13 @@ final class DockController: NSObject, ObservableObject {
         let height = NSScreen.primaryHeight
         var frame = Geometry.flip(raw, primaryHeight: height)
         let original = frame
-        for dock in state.docks where dock.placement == .fixed && !dock.autohide && !dock.onDesktop {
-            guard let area = self.frame(of: dock.id), let screen = screen(for: dock)?.visibleFrame else { continue }
+        // Each dock takes its whole edge; with several on one edge the window ends up clear of the thickest.
+        for dock in state.docks where dock.keepsWindowsClear {
+            guard self.frame(of: dock.id) != nil, let bar = barFrame(dock.id), let display = screen(for: dock) else { continue }
+            let screen = display.visibleFrame
             let expanded = frame.width > screen.width * 0.9 || frame.height > screen.height * 0.9
             guard expanded || state.settings.reserveOnMove else { continue }
-            frame = Geometry.clear(frame, of: area, edge: dock.edge) ?? frame
+            frame = Geometry.clear(frame, of: Geometry.strip(bar, edge: dock.edge, screen: display.frame), edge: dock.edge) ?? frame
         }
         if frame != original { window.frame = Geometry.flip(frame, primaryHeight: height) }
     }

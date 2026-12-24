@@ -110,6 +110,7 @@ struct ItemMenu: View {
         Button(dock.isVertical ? "Move Down" : "Move Right") { controller.update(dock.id) { $0.move(item.id, by: 1) } }
         Button("Remove from Dock") { controller.removeItem(item, from: dock.id) }
         Divider()
+        Button(dock.autohide ? "Turn Hiding Off" : "Turn Hiding On") { controller.update(dock.id) { $0.autohide.toggle() } }
         Button("Dock Settings…") { Screens.manager(select: dock.id) }
     }
 }

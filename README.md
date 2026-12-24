@@ -23,7 +23,7 @@
 - **Magnification.** Icons grow under the pointer like the macOS Dock, easing in and out smoothly. Turn it on in a dock's **Look › Magnification** and choose how large icons grow (1.2× to 2.5×).
 - **Always fits.** A dock with more items than fit on its screen shrinks its icons, and grows them back when there's room.
 - **Every screen.** Pick the display for each dock. Berth recognises your monitors when they are plugged back in, even two of the same model.
-- **Hiding.** Auto-hide at the screen edge, collapse, hide in full screen, or show a dock with a global keyboard shortcut.
+- **Hiding.** Auto-hide like the macOS Dock: the dock slides off its screen edge (or fades, if you prefer) and comes back when the pointer reaches that edge. Turn it on or off from the dock's right-click menu. You can also collapse a dock, hide it in full screen, or show it with a global keyboard shortcut.
 
 ### The right dock at the right time
 - **Profiles.** Save which docks are showing as "Work", "Home" or "Presenting", and switch from the menu bar or with a shortcut (**Manage Docks › Profiles**).
@@ -35,7 +35,8 @@ The last three are in each dock's **Behavior › Show only on** settings.
 
 ### Working with apps
 - **Live app info.** Running-app dots, notification badges and window previews with close, minimise and zoom buttons.
-- **Keep windows clear.** Optionally nudge large windows so they don't sit under a fixed dock, and hide the macOS Dock (your own Dock settings come back when you turn it off or quit).
+- **Keep windows clear.** Turn off **Allow windows to overlap** on a fixed dock and windows you make large stay off that whole edge, clear of the tallest dock there. You can also hide the macOS Dock (your own Dock settings come back when you turn it off or quit).
+- **Drop to pin.** Drop a document on a dock to pin its folder; apps and folders are pinned as they are.
 
 ### Light on your Mac
 Berth waits for macOS to report changes instead of checking constantly, and stops all work for docks you can't see. It uses close to 0% CPU when you're not interacting with it.

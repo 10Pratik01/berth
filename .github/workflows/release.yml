@@ -1,20 +1,39 @@
 # Pushing a tag such as v1.0.0 builds Berth, runs the tests and publishes a release with Berth.zip.
+# It can also be started by hand (Actions › Release › Run workflow) to retry a tag.
 name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build, such as v1.3.0"
+        required: true
 permissions:
   contents: write
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
 jobs:
   release:
     runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
       - name: Build, test and pack
         run: |
           xcodebuild -version
-          scripts/release.sh "${GITHUB_REF_NAME#v}"
+          scripts/release.sh "${TAG#v}"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/Berth.zip --title "Berth ${GITHUB_REF_NAME#v}" --generate-notes
+        # A release made earlier for this tag gets the new Berth.zip instead of failing.
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/Berth.zip --clobber
+          else
+            gh release create "$TAG" dist/Berth.zip --title "Berth ${TAG#v}" --generate-notes
+          fi

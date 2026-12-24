@@ -22,10 +22,9 @@ struct GeneralSettings: View {
                 Toggle("Snap docks to screen edges while dragging", isOn: $settings.snapping)
             }
             Section {
-                Toggle("Keep large windows clear of fixed docks", isOn: Binding(get: { settings.reserveSpace }, set: { settings.reserveSpace = $0; if $0, !Permission.accessibility { Permission.askAccessibility() } }))
-                if settings.reserveSpace { Toggle("Also adjust smaller windows that overlap", isOn: $settings.reserveOnMove) }
+                Toggle("Keep smaller windows clear of docks too", isOn: $settings.reserveOnMove)
                 Toggle("Hide the macOS Dock", isOn: $settings.hideNativeDock)
-            } header: { Text("Screen space") } footer: { Text("Hiding the macOS Dock restarts it. Your own Dock settings come back when you turn this off or quit Berth.") }
+            } header: { Text("Screen space") } footer: { Text("Large windows are kept clear of docks whose “Allow windows to overlap” is off. Hiding the macOS Dock restarts it. Your own Dock settings come back when you turn this off or quit Berth.") }
             Section("Support") { Button("Copy Debug Summary") { copySummary() } }
         }
         .formStyle(.grouped)

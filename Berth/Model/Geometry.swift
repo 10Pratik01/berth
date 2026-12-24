@@ -43,6 +43,28 @@ enum Geometry {
         }
     }
 
+    /// `frame` pushed just past the screen edge, where an auto-hidden dock slides to.
+    static func tucked(_ frame: CGRect, edge: Edge, screen: CGRect) -> CGRect {
+        var result = frame
+        switch edge {
+        case .bottom: result.origin.y = screen.minY - frame.height
+        case .top: result.origin.y = screen.maxY
+        case .left: result.origin.x = screen.minX - frame.width
+        case .right: result.origin.x = screen.maxX
+        }
+        return result
+    }
+
+    /// The whole width of the screen edge, out to the far side of the dock.
+    static func strip(_ dock: CGRect, edge: Edge, screen: CGRect) -> CGRect {
+        switch edge {
+        case .bottom: CGRect(x: screen.minX, y: screen.minY, width: screen.width, height: dock.maxY - screen.minY)
+        case .top: CGRect(x: screen.minX, y: dock.minY, width: screen.width, height: screen.maxY - dock.minY)
+        case .left: CGRect(x: screen.minX, y: screen.minY, width: dock.maxX - screen.minX, height: screen.height)
+        case .right: CGRect(x: dock.minX, y: screen.minY, width: screen.maxX - dock.minX, height: screen.height)
+        }
+    }
+
     /// The window frame with the dock's strip removed, or nil when nothing needs to change.
     static func clear(_ window: CGRect, of dock: CGRect, edge: Edge, gap: Double = 6) -> CGRect? {
         guard window.intersects(dock) else { return nil }

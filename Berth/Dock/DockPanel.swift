@@ -47,8 +47,10 @@ struct Anchor: NSViewRepresentable {
         var hover: ((Bool) -> Void)?
         override func hitTest(_: NSPoint) -> NSView? { nil }
         override func updateTrackingAreas() {
-            trackingAreas.forEach(removeTrackingArea)
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+            // .inVisibleRect follows the view by itself; recreating it on every magnified frame was wasted work.
+            if trackingAreas.isEmpty {
+                addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+            }
             super.updateTrackingAreas()
         }
         override func mouseEntered(with _: NSEvent) { hover?(true) }
@@ -58,6 +60,8 @@ struct Anchor: NSViewRepresentable {
     var hover: ((Bool) -> Void)?
     func makeNSView(context _: Context) -> HoverView { HoverView() }
     func updateNSView(_ view: HoverView, context _: Context) { box.view = view; view.hover = hover }
+    // It fills whatever it is given, so SwiftUI need not ask AppKit for a size on every magnified frame.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView _: HoverView, context _: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions() }
 }
 
 /// Drags the whole dock.
@@ -81,6 +85,7 @@ struct DragHandle: NSViewRepresentable {
     }
     func makeNSView(context _: Context) -> HandleView { HandleView() }
     func updateNSView(_ view: HandleView, context _: Context) { view.dockID = dockID }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView _: HandleView, context _: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions() }
 }
 
 /// The single floating panel used for previews, folder stacks, the shelf and the trash.

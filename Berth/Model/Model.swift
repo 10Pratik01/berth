@@ -14,6 +14,7 @@ enum Edge: String, Choice { case bottom, top, left, right
     var isVertical: Bool { self == .left || self == .right }
 }
 enum Placement: String, Choice { case fixed, floating }
+enum HideStyle: String, Choice { case slide, fade }
 enum Background: String, Choice { case blur, solid }
 enum Material: String, Choice { case light, medium, strong }
 enum Effect: String, Choice { case none, snow, fireworks }
@@ -210,6 +211,10 @@ struct Dock: Codable, Identifiable, Equatable {
 
     var autohide = false
     var hideDelay = 0.6
+    /// How the dock hides automatically.
+    var hideStyle = HideStyle.slide
+    /// When false, windows made large are kept off the dock's edge, like the macOS Dock.
+    var windowsOverlap = true
     var collapsible = false
     var collapsed = false
     var expandOnHover = false
@@ -222,6 +227,13 @@ struct Dock: Codable, Identifiable, Equatable {
     var frontApps: [String] = []
 
     var isVertical: Bool { placement == .fixed ? edge.isVertical : vertical }
+    var keepsWindowsClear: Bool { placement == .fixed && !autohide && !onDesktop && !windowsOverlap }
+
+    /// A dropped document pins its folder, so clicking it goes back there; apps, folders and links are kept as they are.
+    static func pinned(_ url: URL) -> URL {
+        guard url.isFileURL, (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == false else { return url }
+        return url.deletingLastPathComponent()
+    }
 
     /// Returns false when the item is already in the dock.
     @discardableResult
@@ -271,7 +283,6 @@ struct AppSettings: Codable, Equatable {
     var showManagerOnLaunch = true
     var click = ClickAction.focusOrMinimize
     var snapping = true
-    var reserveSpace = false
     var reserveOnMove = false
     var hideNativeDock = false
 

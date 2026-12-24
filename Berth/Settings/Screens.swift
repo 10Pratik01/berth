@@ -166,7 +166,7 @@ struct DockSettings: View {
                 .onMove { dock.items.move(fromOffsets: $0, toOffset: $1) }
             }
             .overlay { if dock.items.isEmpty { ContentUnavailableView("Nothing here yet", systemImage: "square.dashed", description: Text("Drop apps, files or folders here.")) } }
-            .onDrop(of: [.fileURL, .url], isTargeted: nil) { Drop.load($0) { urls in controller.update(dock.id) { dock in urls.forEach { dock.add($0) } } } }
+            .onDrop(of: [.fileURL, .url], isTargeted: nil) { Drop.load($0) { urls in controller.update(dock.id) { dock in urls.map(Dock.pinned).forEach { dock.add($0) } } } }
             HStack {
                 Button("Add Items…") { controller.chooseItems(for: dock.id) }
                 Menu("Add Widget") { WidgetMenu(dockID: dock.id) }.fixedSize()
@@ -234,6 +234,13 @@ struct DockSettings: View {
     @ViewBuilder private var behavior: some View {
         Section("Hiding") {
             Toggle("Hide automatically", isOn: $dock.autohide)
+            if dock.autohide { ChoicePicker("Animation", $dock.hideStyle) }
+            if !dock.autohide, dock.placement == .fixed {
+                Toggle("Allow windows to overlap", isOn: Binding(get: { dock.windowsOverlap }, set: { on in
+                    dock.windowsOverlap = on
+                    if !on, !Permission.accessibility { Permission.askAccessibility() }
+                }))
+            }
             if dock.autohide || dock.expandOnHover { NumberSlider("Wait before hiding", $dock.hideDelay, 0...5, step: 0.1, unit: " s") }
             Toggle("Hide while an app is full screen", isOn: $dock.hideInFullscreen)
         }
