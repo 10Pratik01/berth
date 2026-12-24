@@ -15,7 +15,7 @@ enum Edge: String, Choice { case bottom, top, left, right
 }
 enum Placement: String, Choice { case fixed, floating }
 enum HideStyle: String, Choice { case slide, fade }
-enum Background: String, Choice { case blur, solid }
+enum Background: String, Choice { case blur, glass, solid }
 enum Material: String, Choice { case light, medium, strong }
 enum Effect: String, Choice { case none, snow, fireworks }
 enum AppMode: String, Choice { case menuBar, dockIcon, both }

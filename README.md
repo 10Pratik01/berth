@@ -19,8 +19,8 @@
 ## Features
 
 ### Docks
-- **As many docks as you like.** Fix each one to an edge or float it anywhere. Horizontal or vertical, with its own size, spacing, colour, blur, border and opacity.
-- **Magnification.** Icons grow under the pointer like the macOS Dock, easing in and out smoothly. Turn it on in a dock's **Look › Magnification** and choose how large icons grow (1.2× to 2.5×).
+- **As many docks as you like.** Fix each one to an edge or float it anywhere. Horizontal or vertical, with its own size, spacing, colour, blur or Liquid Glass background, border and opacity.
+- **Magnification.** Icons grow under the pointer like the macOS Dock, easing in and out smoothly, and push their neighbours apart. Moving the pointer only redraws the icons, so it stays light (about 10–15% CPU while sweeping across a dock). Turn it on in a dock's **Look › Magnification** and choose how large icons grow (1.2× to 2.5×).
 - **Always fits.** A dock with more items than fit on its screen shrinks its icons, and grows them back when there's room.
 - **Every screen.** Pick the display for each dock. Berth recognises your monitors when they are plugged back in, even two of the same model.
 - **Hiding.** Auto-hide like the macOS Dock: the dock slides off its screen edge (or fades, if you prefer) and comes back when the pointer reaches that edge. Turn it on or off from the dock's right-click menu. You can also collapse a dock, hide it in full screen, or show it with a global keyboard shortcut.
@@ -96,7 +96,7 @@ Without it, Berth shows the tab's title and uses the media keys, which need Acce
 2. Drag **Berth.app** into **Applications** and open it.
 3. If macOS says it can't check Berth for malicious software, go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway**. You only need to do this once.
 
-Berth is signed ad hoc and isn't notarised by Apple yet, which is why step 3 is needed. To update, quit Berth and replace it in **Applications**; your docks and settings carry over.
+Berth is signed ad hoc and isn't notarised by Apple yet, which is why step 3 is needed. To update, choose **Check for Updates…** from Berth's menu (or **Settings › General › Updates**), then **Install and Reopen**. Berth downloads the new Berth.zip from this repository's releases, checks that it's an intact Berth of that version, replaces itself and reopens. Your docks and settings carry over. Berth must be in a folder you can write to, such as **Applications**.
 
 ## Privacy and permissions
 
@@ -116,7 +116,8 @@ No camera, microphone or location permission is needed: the Camera & mic widget 
 - the Weather widget: [Open-Meteo](https://open-meteo.com), which receives only your chosen city's coordinates;
 - the Public IP widget: api.ipify.org;
 - the Stripe widget: api.stripe.com, with a restricted read-only key kept in your Keychain;
-- downloading a website's icon when you ask for it.
+- downloading a website's icon when you ask for it;
+- checking for updates, only when you ask: api.github.com and this repository's release download.
 
 **What stays.** Clipboard history is kept in memory only and is gone when Berth quits. Anything a password manager marks as private is never kept. Your docks and settings are stored in one file on your Mac (see below).
 
@@ -187,6 +188,8 @@ GitHub then lists **Berth.zip** under the release, along with the source code as
 
 | Version | Highlights |
 |---|---|
+| 1.5.0 | Smoother, lighter magnification that follows the pointer exactly; Liquid Glass background |
+| 1.4.0 | Slide-away auto-hide, Hiding On/Off in the right-click menu, keep windows clear per dock, drop a file to pin its folder |
 | 1.3.0 | Camera & mic, clipboard history and weather widgets |
 | 1.2.1 | Magnification, docks that always fit on screen, YouTube Music |
 | 1.2.0 | App groups, Now playing, system stats |

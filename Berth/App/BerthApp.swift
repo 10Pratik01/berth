@@ -89,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "New Dock", action: #selector(newDock), keyEquivalent: "n").target = self
         menu.addItem(withTitle: "Manage Docks…", action: #selector(manage), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Check for Updates…", action: #selector(checkUpdates), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Berth", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
@@ -101,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func newDock() { if let id = controller?.addDock() { Screens.manager(select: id) } }
     @objc private func manage() { Screens.manager() }
+    @objc private func checkUpdates() { Task { await Updater.shared.checkAndTell() } }
 
     /// Without this, copy and paste do not work in Berth's text fields.
     private func makeMainMenu() {
@@ -112,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let app = submenu("Berth")
         app.addItem(withTitle: "About Berth", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "Check for Updates…", action: #selector(checkUpdates), keyEquivalent: "").target = self
         app.addItem(withTitle: "Manage Docks…", action: #selector(manage), keyEquivalent: ",").target = self
         app.addItem(withTitle: "Quit Berth", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let edit = submenu("Edit")

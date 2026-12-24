@@ -136,6 +136,20 @@ enum Magnify {
         }
         return scales
     }
+
+    /// Scales, and how far each item moves along the dock, for a row that widens evenly about its centre.
+    /// `growth` is how much longer the whole row becomes. `strength` (0...1) eases the growth in and out.
+    static func spread(centers: [Double], lengths: [Double], pointer: Double, size: Double, top: Double, strength: Double) -> (scales: [Double], shifts: [Double], growth: Double) {
+        let scales = scales(centers: centers, lengths: lengths, pointer: pointer, size: size, top: top).map { 1 + ($0 - 1) * strength }
+        let extra = zip(scales, lengths).map { ($0 - 1) * $1 }
+        let growth = extra.reduce(0, +)
+        var before = 0.0
+        let shifts = extra.map { grown in
+            defer { before += grown }
+            return before + grown / 2 - growth / 2
+        }
+        return (scales, shifts, growth)
+    }
 }
 
 extension Geometry {

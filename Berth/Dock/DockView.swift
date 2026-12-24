@@ -20,12 +20,11 @@ struct DockView: View {
     @EnvironmentObject var controller: DockController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let dockID: UUID
-    /// The pointer's distance from the bar's centre along the dock while it magnifies, nil otherwise.
-    @State private var pointer: Double?
-    /// 0...1, eased in and out so icons grow and settle smoothly.
-    @State private var strength = 0.0
-    /// Set while icons shrink back after the pointer left; cleared if it returns first.
-    @State private var leaving = false
+    /// True from the moment icons start growing until they have settled back.
+    @State private var magnifying = false
+    /// Where the pointer is and how far icons have grown. Only the icons' transforms and the background read it,
+    /// so a pointer move redraws them alone instead of rebuilding the dock and every icon.
+    @State private var motion = Motion()
     /// Item frames and bar size measured at rest, in the bar's own coordinates.
     @State private var frames: [UUID: CGRect] = [:]
     @State private var barSize = CGSize.zero
@@ -38,23 +37,24 @@ struct DockView: View {
         if var dock = controller.dock(dockID) {
             let _ = dock.iconSize = controller.iconSize(dock)
             let vertical = dock.isVertical
-            let scales = magnification(dock)
+            let row = row(dock)
+            let edge = controller.growEdge(dock)
             let collapsed = controller.isCollapsed(dock)
             let stack = vertical ? AnyLayout(VStackLayout(spacing: dock.spacing)) : AnyLayout(HStackLayout(spacing: dock.spacing))
             VStack(spacing: 4) {
                 if dock.showName, !collapsed { Text(dock.name).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 stack {
-                    if dock.showHandle && !dock.locked { handle(vertical: vertical, size: dock.iconSize) }
-                    if dock.collapsible { collapseButton(dock, vertical: vertical) }
+                    // Controls before the items move out with the row's start.
+                    if dock.showHandle && !dock.locked { handle(vertical: vertical, size: dock.iconSize).modifier(magnified(row, index: -1, edge, vertical)) }
+                    if dock.collapsible { collapseButton(dock, vertical: vertical).modifier(magnified(row, index: -1, edge, vertical)) }
                     if !collapsed {
                         ForEach(dock.items) { item in
-                            let scale = scales[item.id] ?? 1
-                            let length = (vertical ? frames[item.id]?.height : frames[item.id]?.width) ?? 0
+                            let index = row.ids.firstIndex(of: item.id)
                             ItemView(dock: dock, item: item)
                                 .background(GeometryReader { Color.clear.preference(key: ItemFrames.self, value: [item.id: $0.frame(in: .named("bar"))]) })
-                                .scaleEffect(scale, anchor: anchor(controller.growEdge(dock)))
-                                .padding(vertical ? .vertical : .horizontal, (scale - 1) * length / 2)
-                                .zIndex(scale)
+                                // No zIndex: it is a layout input, so changing it per pointer move laid the dock out again.
+                                // Neighbours are pushed apart by exactly their growth, so icons don't overlap anyway.
+                                .modifier(magnified(row, index: index, edge, vertical))
                         }
                         if dock.items.isEmpty {
                             Button { controller.chooseItems(for: dockID) } label: {
@@ -69,7 +69,6 @@ struct DockView: View {
             .buttonStyle(.plain)
             .padding(10)
             .frame(minWidth: vertical ? nil : controller.fullLength(dock), minHeight: vertical ? controller.fullLength(dock) : nil)
-            .background { DockBackground(dock: dock) }
             .overlay {
                 if dock.effect != .none, !reduceMotion {
                     EffectView(effect: dock.effect).clipShape(RoundedRectangle(cornerRadius: dock.cornerRadius)).allowsHitTesting(false).accessibilityHidden(true)
@@ -82,12 +81,18 @@ struct DockView: View {
                 return Drop.load(providers) { urls in controller.update(dockID) { dock in urls.map(Dock.pinned).forEach { dock.add($0) } } }
             }
             .coordinateSpace(name: "bar")
-            .onPreferenceChange(ItemFrames.self) { measured in MainActor.assumeIsolated { latest.frames = measured; if pointer == nil { frames = measured } } }
+            .onPreferenceChange(ItemFrames.self) { measured in MainActor.assumeIsolated { latest.frames = measured; if !magnifying { frames = measured } } }
             .background(GeometryReader { geometry in
-                Color.clear.onChange(of: geometry.size, initial: true) { _, size in latest.bar = size; if pointer == nil { barSize = size } }
+                Color.clear.onChange(of: geometry.size, initial: true) { _, size in latest.bar = size; if !magnifying { barSize = size } }
             })
             .frame(width: magnifiedSize(dock).width, height: magnifiedSize(dock).height, alignment: magnifiedSize(dock).alignment)
+            // Drawn in the dock's whole frame, so it can stretch with the icons without anything being laid out again.
+            .background { MagnifiedBackground(motion: motion, dock: dock, row: row, bar: dock.magnify ? barSize : .zero, edge: edge, vertical: vertical) }
             .onContinuousHover { phase in hover(phase, dock) }
+            .onChange(of: magnifying) { _, on in
+                controller.magnifiers[dockID] = on ? { if let dock = controller.dock(dockID) { hover(.active(.zero), dock) } } : nil
+            }
+            .onDisappear { controller.magnifiers[dockID] = nil }
             // Sizes measured for the old edge are wrong for the new one, e.g. after dragging from the side to the bottom.
             .onChange(of: controller.growEdge(dock)) { resetMagnification() }
             .onChange(of: dock.isVertical) { resetMagnification() }
@@ -102,21 +107,27 @@ struct DockView: View {
         switch edge { case .bottom: .bottom; case .top: .top; case .left: .leading; case .right: .trailing }
     }
 
-    private func magnification(_ dock: Dock) -> [UUID: Double] {
-        guard dock.magnify, let pointer else { return [:] }
+    /// The items at rest, while magnifying; empty otherwise, which leaves every item as it is.
+    private func row(_ dock: Dock) -> MagnifiedRow {
+        guard dock.magnify, magnifying else { return MagnifiedRow() }
         let ids = dock.items.map(\.id).filter { frames[$0] != nil }
         let half = (dock.isVertical ? barSize.height : barSize.width) / 2
-        let centers = ids.map { id in (dock.isVertical ? frames[id]!.midY : frames[id]!.midX) - half }
-        let lengths = ids.map { id in dock.isVertical ? frames[id]!.height : frames[id]!.width }
-        let scales = Magnify.scales(centers: centers.map(Double.init), lengths: lengths.map(Double.init), pointer: pointer, size: dock.iconSize, top: dock.magnifyScale)
-            .map { 1 + ($0 - 1) * strength }
-        return Dictionary(uniqueKeysWithValues: zip(ids, scales))
+        return MagnifiedRow(ids: ids,
+                            centers: ids.map { id in Double(dock.isVertical ? frames[id]!.midY : frames[id]!.midX) - half },
+                            lengths: ids.map { id in Double(dock.isVertical ? frames[id]!.height : frames[id]!.width) },
+                            size: dock.iconSize, top: dock.magnifyScale)
+    }
+
+    private func magnified(_ row: MagnifiedRow, index: Int?, _ edge: Edge, _ vertical: Bool) -> Magnifying {
+        Magnifying(motion: motion, index: index, row: row, vertical: vertical, anchor: anchor(edge))
     }
 
     /// While magnifying, the dock takes an exact size: the bar at rest plus room for the grown icons, with the bar
     /// pinned to its edge. A fixed size can't wobble by fractions of a pixel as icons grow, so the window never moves.
     private func magnifiedSize(_ dock: Dock) -> (width: CGFloat?, height: CGFloat?, alignment: Alignment) {
-        guard dock.magnify, pointer != nil else { return (nil, nil, .center) }
+        // Always the size with room, so starting or stopping magnification changes nothing here; the window
+        // around the view grows or shrinks instead, so the bar can't jump while SwiftUI catches up.
+        guard dock.magnify else { return (nil, nil, .center) }
         let reserve = controller.reserve(controller.dock(dockID) ?? dock)
         let width = barSize.width + (dock.isVertical ? reserve.across : reserve.along)
         let height = barSize.height + (dock.isVertical ? reserve.along : reserve.across)
@@ -128,7 +139,9 @@ struct DockView: View {
     private func hover(_ phase: HoverPhase, _ dock: Dock) {
         let mouse = NSEvent.mouseLocation
         // A window that resizes under the pointer is told the pointer left; it hasn't.
-        if case .ended = phase, pointer != nil, controller.windowFrame(dockID)?.contains(mouse) == true { return }
+        if case .ended = phase, magnifying, controller.windowFrame(dockID)?.contains(mouse) == true { return }
+        // Icons don't grow while the dock slides in, so the edge of the screen doesn't magnify then shrink them.
+        if controller.isSliding(dockID), !magnifying { return }
         guard dock.magnify, case .active = phase, controller.draggedItem == nil, let bar = controller.barFrame(dockID) else { return stop() }
         let edge = controller.growEdge(dock)
         // Bar coordinates run downward on screen for vertical docks.
@@ -142,41 +155,43 @@ struct DockView: View {
         let thickness = dock.isVertical ? bar.width : bar.height
         let length = dock.isVertical ? bar.height : bar.width
         // Starting needs the pointer on the bar; staying allows the grown icons, so the edge can't flicker.
-        let started = pointer != nil && !leaving
+        let started = magnifying && !motion.leaving
         let reach = started ? thickness + (dock.magnifyScale - 1) * dock.iconSize : thickness
         let extent = started ? (length + Magnify.room(size: dock.iconSize, top: dock.magnifyScale)) / 2 : length / 2
         guard across >= -2, across <= reach, abs(along) <= extent else { return stop() }
         if started {
-            // Each pointer reading blends into the next instead of jumping.
-            withAnimation(reduceMotion ? nil : .interactiveSpring(response: 0.14, dampingFraction: 0.9)) { pointer = along }
+            // Follows the pointer directly, as the macOS Dock does; smoothing it doubled the frames drawn.
+            // SwiftUI's hover and the controller's mouse monitor both report the same moves.
+            if motion.pointer != along { motion.pointer = along }
             return
         }
-        if pointer == nil {
-            pointer = along
+        motion.pointer = along
+        if !magnifying {
+            magnifying = true
             controller.setMagnifying(dockID, true)
-        } else { pointer = along }
-        leaving = false
-        withAnimation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.85)) { strength = 1 }
+        }
+        motion.leaving = false
+        withAnimation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.85)) { motion.strength = 1 }
     }
 
     private func resetMagnification() {
         frames = latest.frames
         barSize = latest.bar
-        guard pointer != nil else { return }
-        leaving = false
-        pointer = nil
-        strength = 0
+        guard magnifying else { return }
+        motion.leaving = false
+        magnifying = false
+        motion.strength = 0
         controller.setMagnifying(dockID, false)
     }
 
     /// Icons shrink back first; the window returns to its normal size once they have.
     private func stop() {
-        guard pointer != nil, !leaving else { return }
-        leaving = true
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { strength = 0 } completion: {
-            guard leaving else { return }
-            leaving = false
-            pointer = nil
+        guard magnifying, !motion.leaving else { return }
+        motion.leaving = true
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { motion.strength = 0 } completion: {
+            guard motion.leaving else { return }
+            motion.leaving = false
+            magnifying = false
             controller.setMagnifying(dockID, false)
         }
     }
@@ -228,14 +243,122 @@ struct WidgetMenu: View {
     }
 }
 
-struct DockBackground: View {
+@Observable final class Motion {
+    /// The pointer's distance from the bar's centre along the dock.
+    var pointer = 0.0
+    /// 0...1, eased in and out so icons grow and settle smoothly.
+    var strength = 0.0
+    /// Set while icons shrink back after the pointer left; cleared if it returns first.
+    @ObservationIgnored var leaving = false
+}
+
+/// Reads the pointer for one item, so only this modifier, not the item, updates as the pointer moves.
+struct Magnifying: ViewModifier {
+    let motion: Motion
+    let index: Int?
+    let row: MagnifiedRow
+    let vertical: Bool
+    let anchor: UnitPoint
+    func body(content: Content) -> some View {
+        content.modifier(MagnifiedItem(pointer: motion.pointer, strength: motion.strength, index: index, row: row, vertical: vertical, anchor: anchor))
+    }
+}
+
+struct MagnifiedBackground: View {
+    let motion: Motion
     let dock: Dock
+    let row: MagnifiedRow
+    let bar: CGSize
+    let edge: Edge
+    let vertical: Bool
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: dock.cornerRadius)
+        DockBackground(dock: dock, shape: BarShape(pointer: motion.pointer, strength: motion.strength, row: row, bar: bar, edge: edge, vertical: vertical, radius: dock.cornerRadius))
+    }
+}
+
+/// Where a magnifying dock's items sit at rest, relative to the bar's centre along the dock.
+struct MagnifiedRow: Equatable {
+    var ids: [UUID] = []
+    var centers: [Double] = []
+    var lengths: [Double] = []
+    var size = 0.0
+    var top = 1.0
+    func spread(_ pointer: Double, _ strength: Double) -> (scales: [Double], shifts: [Double], growth: Double)? {
+        guard !ids.isEmpty, strength > 0 else { return nil }
+        return Magnify.spread(centers: centers, lengths: lengths, pointer: pointer, size: size, top: top, strength: strength)
+    }
+}
+
+/// Grows an item about its anchor and moves it along the dock to make room for its neighbours.
+/// A drawing-time transform: SwiftUI animates it frame by frame without laying the dock out again.
+struct MagnifiedItem: GeometryEffect {
+    var pointer: Double
+    var strength: Double
+    /// The item's place in the row; -1 for controls before every item, nil to leave it alone.
+    let index: Int?
+    let row: MagnifiedRow
+    let vertical: Bool
+    let anchor: UnitPoint
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(pointer, strength) }
+        set { pointer = newValue.first; strength = newValue.second }
+    }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        guard let index, let spread = row.spread(pointer, strength) else { return ProjectionTransform() }
+        let scale = row.ids.indices.contains(index) ? spread.scales[index] : 1
+        let shift = row.ids.indices.contains(index) ? spread.shifts[index] : -spread.growth / 2
+        let x = anchor.x * size.width, y = anchor.y * size.height
+        return ProjectionTransform(CGAffineTransform(translationX: -x, y: -y)
+            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+            .concatenating(CGAffineTransform(translationX: x + (vertical ? 0 : shift), y: y + (vertical ? shift : 0))))
+    }
+}
+
+/// The bar's outline within the dock's frame, longer by however much the magnified icons have grown.
+/// With no `bar` size it fills its frame, as at rest.
+struct BarShape: InsettableShape {
+    var pointer: Double
+    var strength: Double
+    let row: MagnifiedRow
+    let bar: CGSize
+    let edge: Edge
+    let vertical: Bool
+    let radius: Double
+    var inset = 0.0
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(pointer, strength) }
+        set { pointer = newValue.first; strength = newValue.second }
+    }
+    func path(in rect: CGRect) -> Path {
+        var box = rect
+        if bar != .zero {
+            let growth = row.spread(pointer, strength)?.growth ?? 0
+            let width = vertical ? bar.width : bar.width + growth
+            let height = vertical ? bar.height + growth : bar.height
+            box = CGRect(x: rect.midX - width / 2, y: rect.midY - height / 2, width: width, height: height)
+            switch edge {
+            case .bottom: box.origin.y = rect.maxY - height
+            case .top: box.origin.y = rect.minY
+            case .left: box.origin.x = rect.minX
+            case .right: box.origin.x = rect.maxX - width
+            }
+        }
+        return RoundedRectangle(cornerRadius: radius).path(in: box.insetBy(dx: inset, dy: inset))
+    }
+    func inset(by amount: CGFloat) -> BarShape { var shape = self; shape.inset += amount; return shape }
+}
+
+struct DockBackground<S: InsettableShape>: View {
+    let dock: Dock
+    let shape: S
+    var body: some View {
         Group {
-            if dock.background == .solid {
-                shape.fill(dock.color.swiftUI)
-            } else {
+            switch dock.background {
+            case .solid: shape.fill(dock.color.swiftUI)
+            case .glass:
+                // Liquid Glass, as the macOS Dock uses; older systems get the closest blur.
+                if #available(macOS 26.0, *) { Color.clear.glassEffect(.regular, in: shape) } else { shape.fill(.regularMaterial) }
+            case .blur:
                 switch dock.material {
                 case .light: shape.fill(.ultraThinMaterial)
                 case .medium: shape.fill(.regularMaterial)
@@ -263,3 +386,4 @@ enum Drop {
         return true
     }
 }
+

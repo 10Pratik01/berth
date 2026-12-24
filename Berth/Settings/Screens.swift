@@ -190,7 +190,11 @@ struct DockSettings: View {
         }
         Section("Background") {
             ChoicePicker("Style", $dock.background)
-            if dock.background == .solid { ColorSetting("Color", $dock.color) } else { ChoicePicker("Blur", $dock.material) }
+            switch dock.background {
+            case .solid: ColorSetting("Color", $dock.color)
+            case .blur: ChoicePicker("Blur", $dock.material)
+            case .glass: EmptyView()
+            }
             NumberSlider("Opacity", $dock.opacity, 0...1, step: 0.05)
             NumberSlider("Corner radius", $dock.cornerRadius, 0...40, unit: " pt")
         }

@@ -190,6 +190,20 @@ final class LogicTests: XCTestCase {
         XCTAssertLessThanOrEqual(growth.reduce(0, +), Magnify.room(size: 48, top: 2))
     }
 
+    func testSpreadPushesNeighboursApartEvenly() {
+        let centers = [-112.0, -56, 0, 56, 112]
+        let lengths = Array(repeating: 48.0, count: 5)
+        let spread = Magnify.spread(centers: centers, lengths: lengths, pointer: 0, size: 48, top: 2, strength: 1)
+        XCTAssertEqual(spread.shifts[2], 0, accuracy: 0.001, "the item under the pointer stays put")
+        XCTAssertEqual(spread.shifts[0], -spread.shifts[4], accuracy: 0.001)
+        XCTAssertLessThan(spread.shifts[0], spread.shifts[1])
+        // The outer edges move out by half the growth each, so the row grows evenly.
+        XCTAssertEqual(spread.shifts[4] + (spread.scales[4] - 1) * 24, spread.growth / 2, accuracy: 0.001)
+        let rest = Magnify.spread(centers: centers, lengths: lengths, pointer: 0, size: 48, top: 2, strength: 0)
+        XCTAssertEqual(rest.growth, 0)
+        XCTAssertEqual(rest.scales, Array(repeating: 1, count: 5))
+    }
+
     func testFitShrinksAtOnceAndGrowsBackOnlyWithRoom() {
         let shrunk = Geometry.fit(current: 1, length: 2000, room: 1000)
         XCTAssertLessThan(2000 * shrunk, 1000)
@@ -239,5 +253,23 @@ final class LogicTests: XCTestCase {
         XCTAssertNotNil(ScriptSource.web("com.brave.Browser", js: ScriptSource.readJS, fallback: .title))
         XCTAssertNil(ScriptSource.web("com.brave.Browser", js: "alert(document.cookie)", fallback: .title), "only fixed JavaScript")
         XCTAssertNil(ScriptSource.web("com.example.evil", js: ScriptSource.readJS, fallback: .title), "only known browsers")
+    }
+
+    func testReleaseVersionsCompareByNumber() {
+        XCTAssertTrue(Release.isNewer("v1.5.0", than: "1.4.0"))
+        XCTAssertTrue(Release.isNewer("1.10.0", than: "1.9.3"), "numbers, not text")
+        XCTAssertTrue(Release.isNewer("1.4.1", than: "1.4"))
+        XCTAssertFalse(Release.isNewer("1.4.0", than: "1.4.0"))
+        XCTAssertFalse(Release.isNewer("1.3.9", than: "1.4.0"))
+        XCTAssertFalse(Release.isNewer("v2.0-beta", than: "1.4.0"), "unreadable tags are never offered")
+        XCTAssertEqual(Release.version("v1.5.0"), "1.5.0")
+    }
+
+    func testOnlyBerthsOwnReleaseFilesAreDownloaded() {
+        XCTAssertTrue(Release.isOwnDownload(URL(string: "https://github.com/10Pratik01/berth/releases/download/v1.5.0/Berth.zip")!))
+        XCTAssertFalse(Release.isOwnDownload(URL(string: "https://github.com/someone/berth/releases/download/v9.0.0/Berth.zip")!))
+        XCTAssertFalse(Release.isOwnDownload(URL(string: "http://github.com/10Pratik01/berth/releases/download/v1.5.0/Berth.zip")!))
+        XCTAssertFalse(Release.isOwnDownload(URL(string: "https://github.com/10Pratik01/berth/releases/download/../../evil/Berth.zip")!))
+        XCTAssertFalse(Release.isOwnDownload(URL(string: "https://github.com.evil.example/10Pratik01/berth/releases/download/v1/Berth.zip")!))
     }
 }

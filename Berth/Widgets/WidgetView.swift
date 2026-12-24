@@ -101,7 +101,7 @@ struct WidgetView: View {
             }
             .contentShape(Rectangle())
         }
-        .background(Anchor(box: anchor))
+        .background(Anchor(box: anchor, dockID: dock.id))
         .help(title)
         .accessibilityLabel(title)
         .accessibilityValue(count.map { "\($0) items" } ?? "")

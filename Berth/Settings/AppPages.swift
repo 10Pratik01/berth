@@ -25,6 +25,9 @@ struct GeneralSettings: View {
                 Toggle("Keep smaller windows clear of docks too", isOn: $settings.reserveOnMove)
                 Toggle("Hide the macOS Dock", isOn: $settings.hideNativeDock)
             } header: { Text("Screen space") } footer: { Text("Large windows are kept clear of docks whose “Allow windows to overlap” is off. Hiding the macOS Dock restarts it. Your own Dock settings come back when you turn this off or quit Berth.") }
+            Section { UpdateSection() } header: { Text("Updates") } footer: {
+                Text("Checks Berth’s releases on GitHub only when you ask. An update is checked to be an intact Berth before it replaces this copy.")
+            }
             Section("Support") { Button("Copy Debug Summary") { copySummary() } }
         }
         .formStyle(.grouped)
@@ -37,6 +40,32 @@ struct GeneralSettings: View {
         lines += controller.state.docks.enumerated().map { "Dock \($0 + 1): \($1.placement) \($1.edge) items=\($1.items.count) widgets=\($1.items.compactMap(\.widget?.kind)) visible=\($1.visible) autohide=\($1.autohide) frame=\(controller.frame(of: $1.id).map { "\($0)" } ?? "hidden")" }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+    }
+}
+
+struct UpdateSection: View {
+    @ObservedObject private var updater = Updater.shared
+    var body: some View {
+        LabeledContent("Version", value: Updater.current)
+        HStack {
+            Button("Check for Updates") { Task { await updater.check() } }
+                .disabled(updater.status == .checking || updater.status == .installing)
+            Spacer()
+            switch updater.status {
+            case .idle: EmptyView()
+            case .checking: ProgressView().controlSize(.small)
+            case .upToDate: Text("Berth is up to date.").foregroundStyle(.secondary)
+            case .available(let version): Text("Berth \(version) is available.")
+            case .installing: HStack { ProgressView().controlSize(.small); Text("Installing…").foregroundStyle(.secondary) }
+            case .failed(let text): Text(text).foregroundStyle(.red).multilineTextAlignment(.trailing)
+            }
+        }
+        if case .available(let version) = updater.status {
+            HStack {
+                Button("Install \(version) and Reopen") { Task { await updater.install() } }.buttonStyle(.borderedProminent)
+                Button("Release Notes") { updater.openNotes() }
+            }
+        }
     }
 }
 

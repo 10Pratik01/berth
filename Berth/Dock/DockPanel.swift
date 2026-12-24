@@ -20,8 +20,15 @@ final class DockPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         let host = DockHostingView(rootView: content)
         host.sizingOptions = []
-        contentView = host
+        // The SwiftUI view sits in a plain container, so a dock can place it itself and keep its bar still
+        // while the window around it grows and shrinks. Everything else simply fills the window.
+        let container = NSView()
+        container.wantsLayer = true
+        host.autoresizingMask = [.width, .height]
+        container.addSubview(host)
+        contentView = container
     }
+    var host: NSView? { contentView?.subviews.first }
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_: Any?) { Popup.shared.close() }
 }
@@ -38,30 +45,30 @@ struct SizeReader: ViewModifier {
     }
 }
 
-/// Gives SwiftUI a screen position to attach popups to, and hover events while Berth is inactive.
-struct Anchor: NSViewRepresentable {
-    final class Box { weak var view: NSView?
-        @MainActor var frame: CGRect? { view.flatMap { view in view.window?.convertToScreen(view.convert(view.bounds, to: nil)) } }
-    }
-    final class HoverView: NSView {
-        var hover: ((Bool) -> Void)?
-        override func hitTest(_: NSPoint) -> NSView? { nil }
-        override func updateTrackingAreas() {
-            // .inVisibleRect follows the view by itself; recreating it on every magnified frame was wasted work.
-            if trackingAreas.isEmpty {
-                addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-            }
-            super.updateTrackingAreas()
+/// Remembers where a view is on screen, so popups can attach to it.
+/// Plain SwiftUI on purpose: an AppKit view in every icon had to be moved by hand on every magnified frame.
+struct Anchor: View {
+    final class Box {
+        /// The view's frame in its window's content, top-left origin.
+        var local: CGRect?
+        var dockID: UUID?
+        /// Usually read on a click or hover, so the Berth window under the pointer is the view's window.
+        /// Opened from the keyboard or VoiceOver, the pointer may be anywhere: then it is the dock's own panel.
+        @MainActor var frame: CGRect? {
+            guard let local else { return nil }
+            let number = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+            let screen: CGRect? = if let window = NSApp.window(withWindowNumber: number), let host = (window as? DockPanel)?.host ?? window.contentView {
+                window.convertToScreen(host.convert(host.bounds, to: nil))
+            } else { dockID.flatMap { DockController.shared.contentFrame($0) } }
+            guard let screen else { return nil }
+            return CGRect(x: screen.minX + local.minX, y: screen.maxY - local.maxY, width: local.width, height: local.height)
         }
-        override func mouseEntered(with _: NSEvent) { hover?(true) }
-        override func mouseExited(with _: NSEvent) { hover?(false) }
     }
     let box: Box
-    var hover: ((Bool) -> Void)?
-    func makeNSView(context _: Context) -> HoverView { HoverView() }
-    func updateNSView(_ view: HoverView, context _: Context) { box.view = view; view.hover = hover }
-    // It fills whatever it is given, so SwiftUI need not ask AppKit for a size on every magnified frame.
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView _: HoverView, context _: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions() }
+    let dockID: UUID
+    var body: some View {
+        Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { box.local = $0; box.dockID = dockID }
+    }
 }
 
 /// Drags the whole dock.

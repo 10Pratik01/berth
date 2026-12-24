@@ -158,7 +158,8 @@ struct AppIcon: View {
             }
             .contentShape(Rectangle())
         }
-        .background(Anchor(box: anchor) { inside in hoverChanged(inside, running: running) })
+        .background(Anchor(box: anchor, dockID: dock.id))
+        .onHover { inside in hoverChanged(inside, running: running) }
         .help(title)
         .accessibilityLabel(title)
         .accessibilityValue([running ? "Running" : nil, badgeText.map { "\($0) notifications" }].compactMap { $0 }.joined(separator: ", "))

@@ -49,6 +49,9 @@ final class DockController: NSObject, ObservableObject {
     private var frontApp: String?
     private var monitors: [Any] = []
     private var pointerCheckPending = false
+    /// Magnifying docks, told of every pointer move. SwiftUI's own hover updates arrive only about 30 times a second,
+    /// which made icons trail the pointer.
+    var magnifiers: [UUID: () -> Void] = [:]
     private var leaveTimer: Timer?
     private let frontWindow = FrontWindowWatcher()
     private var saveFailed = false
@@ -253,17 +256,42 @@ final class DockController: NSObject, ObservableObject {
     /// Making room only while magnifying keeps the rest of the time click-through and costs nothing.
     func setMagnifying(_ id: UUID, _ on: Bool) {
         guard let dock = dock(id), let window = windows[id] else { return }
-        let reserve = on ? self.reserve(dock) : Reserve()
-        let along = reserve.along - window.reserve.along
-        let across = reserve.across - window.reserve.across
-        window.size.width += dock.isVertical ? across : along
-        window.size.height += dock.isVertical ? along : across
-        window.reserve = reserve
+        // The dock's view is always laid out with this room, so only the window changes, and in the same moment.
+        window.reserve = on ? reserve(dock) : Reserve()
         layout(id)
     }
 
     /// The window's frame on screen while it is showing.
     func windowFrame(_ id: UUID) -> CGRect? { frame(of: id) }
+
+    /// While sliding, the window is larger than the bar, so pointer positions measured against it are wrong.
+    func isSliding(_ id: UUID) -> Bool { windows[id]?.sliding == true }
+
+    /// Where the dock's whole view is on screen, including room for magnified icons the window may be cutting off.
+    func contentFrame(_ id: UUID) -> CGRect? {
+        guard let window = windows[id], let host = window.panel.host else { return nil }
+        return window.panel.convertToScreen(host.convert(host.bounds, to: nil))
+    }
+
+    /// Puts the dock's view so its bar sits at the window's grow edge, centred along the dock: where the bar is
+    /// whether or not the window has room for magnified icons. During a slide it is placed in the home-sized
+    /// area at the window's top-left, which the slide then moves.
+    private func placeContent(_ dock: Dock, _ window: Window) {
+        guard let host = window.panel.host, let container = window.panel.contentView else { return }
+        let home = window.home.size == .zero ? container.bounds.size : window.home.size
+        let size = window.size
+        var origin = CGPoint(x: (home.width - size.width) / 2, y: (home.height - size.height) / 2)
+        switch growEdge(dock) {
+        case .bottom: origin.y = 0
+        case .top: origin.y = home.height - size.height
+        case .left: origin.x = 0
+        case .right: origin.x = home.width - size.width
+        }
+        origin.y += container.bounds.height - home.height
+        host.autoresizingMask = []
+        let frame = CGRect(origin: origin, size: size)
+        if host.frame != frame { host.frame = frame }
+    }
 
     /// Where the bar itself is on screen, without the room kept for magnified icons.
     func barFrame(_ id: UUID) -> CGRect? {
@@ -323,9 +351,11 @@ final class DockController: NSObject, ObservableObject {
             screenConnected: screen != nil, fullscreen: screen?.identity.map { fullscreenScreens.contains($0.id) } ?? false,
             hideInFullscreen: dock.hideInFullscreen, autohide: dock.autohide, revealed: window.revealed,
             context: dock.allowed(desktop: Spaces.display(screen?.identity?.id, in: desktops)?.desktop, frontApp: frontApp)).isVisible
+        // The view always includes the full room for magnified icons; the window shows it only while magnifying.
+        let room = self.reserve(dock)
         let reserve = window.reserve
-        let base = CGSize(width: window.size.width - (dock.isVertical ? reserve.across : reserve.along),
-                          height: window.size.height - (dock.isVertical ? reserve.along : reserve.across))
+        let base = CGSize(width: window.size.width - (dock.isVertical ? room.across : room.along),
+                          height: window.size.height - (dock.isVertical ? room.along : room.across))
         if let area = screen?.visibleFrame { updateFit(dock, length: dock.isVertical ? base.height : base.width, area: area) }
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         // A dock that hides automatically slides off its screen edge, like the macOS Dock, unless set to fade.
@@ -336,8 +366,12 @@ final class DockController: NSObject, ObservableObject {
         let place = slide && !visible ? tucked : target
         // A slide in progress owns the window's frame until it ends.
         if !window.sliding, visible == window.shown || !slide, let place, window.panel.frame != place {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             window.panel.setFrame(place, display: true)
-        }
+            placeContent(dock, window)
+            CATransaction.commit()
+        } else if !window.sliding { placeContent(dock, window) }
         window.applied = reserve
         guard visible != window.shown else {
             // A dock that starts hidden is only on screen, fully transparent, until it has been measured.
@@ -383,6 +417,7 @@ final class DockController: NSObject, ObservableObject {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         window.panel.setFrame(cover, display: false)
+        if let dock = dock(id) { placeContent(dock, window) }
         let animation = CABasicAnimation(keyPath: "transform.translation")
         animation.fromValue = NSValue(size: CGSize(width: from.x, height: from.y))
         animation.toValue = NSValue(size: CGSize(width: to.x, height: to.y))
@@ -457,6 +492,7 @@ final class DockController: NSObject, ObservableObject {
 
     /// Mice report up to 1,000 moves a second; 20 checks are enough.
     private func pointerEvent() {
+        magnifiers.values.forEach { $0() }
         guard !pointerCheckPending else { return }
         pointerCheckPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
